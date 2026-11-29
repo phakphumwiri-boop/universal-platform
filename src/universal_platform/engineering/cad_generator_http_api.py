@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -17,7 +16,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
-from uuid import uuid4
+
+from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
@@ -39,7 +39,7 @@ from .workspace_store import (
 )
 
 _HISTORY_ID = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+_REQUEST_ID = REQUEST_ID_PATTERN
 _MAX_BODY_DEFAULT = 1_048_576
 _AUDIT_SCHEMA_VERSION = 1
 
@@ -824,12 +824,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         raise _HTTPError(404, "NOT_FOUND", "Route was not found")
 
     def _handle_request(self) -> None:
-        supplied_request_id = self.headers.get("X-Request-ID", "")
-        request_id = (
-            supplied_request_id
-            if _REQUEST_ID.fullmatch(supplied_request_id)
-            else str(uuid4())
-        )
+        request_id = resolve_request_id(self.headers.get("X-Request-ID"))
         path = urlsplit(self.path).path
         peer = self.client_address[0]
         audit = self.server.audit_log
