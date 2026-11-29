@@ -105,6 +105,22 @@ def test_workspace_rejects_non_json_metadata_and_non_finite_values(tmp_path):
         )
 
 
+def test_workspace_rejects_circular_and_excessively_nested_metadata(tmp_path):
+    store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
+    circular = {}
+    circular["self"] = circular
+    with pytest.raises(ValueError, match="circular references"):
+        store.create("Circular", metadata=circular)
+
+    deeply_nested = value = []
+    for _ in range(66):
+        child = []
+        value.append(child)
+        value = child
+    with pytest.raises(ValueError, match="validation limits"):
+        store.create("Too deep", metadata={"nested": deeply_nested})
+
+
 def test_workspace_list_limit_is_bounded(tmp_path):
     store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
     store.create("One")

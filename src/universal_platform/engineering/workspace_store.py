@@ -91,22 +91,49 @@ class WorkspaceRecord:
         }
 
 
-def _validate_json_value(value: object, path: str = "metadata") -> None:
+def _validate_json_value(
+    value: object,
+    path: str = "metadata",
+    *,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+    _budget: list[int] | None = None,
+) -> None:
+    if _seen is None:
+        _seen = set()
+    if _budget is None:
+        _budget = [10_000]
+    _budget[0] -= 1
+    if _budget[0] < 0 or _depth > 64:
+        raise ValueError(f"{path} exceeds JSON validation limits")
     if value is None or isinstance(value, (str, bool, int)):
         return
     if isinstance(value, float):
         if not isfinite(value):
             raise ValueError(f"{path} must not contain non-finite numbers")
         return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, f"{path}[{index}]")
-        return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"{path} object keys must be strings")
-            _validate_json_value(item, f"{path}.{key}")
+    if isinstance(value, (list, dict)):
+        identity = id(value)
+        if identity in _seen:
+            raise ValueError(f"{path} must not contain circular references")
+        _seen.add(identity)
+        try:
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    _validate_json_value(
+                        item, f"{path}[{index}]", _seen=_seen,
+                        _depth=_depth + 1, _budget=_budget,
+                    )
+            else:
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise TypeError(f"{path} object keys must be strings")
+                    _validate_json_value(
+                        item, f"{path}.{key}", _seen=_seen,
+                        _depth=_depth + 1, _budget=_budget,
+                    )
+        finally:
+            _seen.remove(identity)
         return
     raise ValueError(f"{path} must contain only JSON-compatible values")
 
