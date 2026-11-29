@@ -251,7 +251,7 @@ def test_jsonl_hash_chain_journal_rejects_nonstandard_constants_in_legacy_record
     tmp_path, constant
 ):
     path = tmp_path / "events.jsonl"
-    path.write_bytes(b'{"event_type":"legacy","value":' + constant + b"}\\n")
+    path.write_bytes(b'{"event_type":"legacy","value":' + constant + b"}\n")
     journal = JsonlHashChainJournal(tmp_path, allow_legacy_prefix=True)
     with pytest.raises(ValueError, match="invalid JSON"):
         journal.verify()
