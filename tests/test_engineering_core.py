@@ -271,3 +271,30 @@ def test_assembly_validation_handles_extreme_finite_joint_axis_without_overflow(
         (Joint("joint.extreme", "base", "arm", JointType.REVOLUTE, Vec3(1e308, 0, 0)),),
     )
     assert any("normalized to unit length" in item for item in assembly.validate())
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        (None, RiskTier.LOW_CONSEQUENCE, {}),
+        ("", RiskTier.LOW_CONSEQUENCE, {}),
+        ("offline", "LOW_CONSEQUENCE", {}),
+        ("offline", RiskTier.LOW_CONSEQUENCE, {"approved": 1}),
+        ("offline", RiskTier.LOW_CONSEQUENCE, {"qualified_review": "yes"}),
+    ],
+)
+def test_safety_gate_rejects_malformed_decision_inputs(args):
+    action, tier, kwargs = args
+    with pytest.raises(ValueError):
+        SafetyGate().evaluate(action, tier, **kwargs)
+
+
+def test_safety_decision_rejects_inconsistent_or_physical_approval():
+    from universal_platform.engineering.safety import SafetyDecision
+
+    with pytest.raises(ValueError):
+        SafetyDecision(True, RiskTier.LOW_CONSEQUENCE, "REJECTED", ())
+    with pytest.raises(ValueError):
+        SafetyDecision(True, RiskTier.PHYSICAL_EXECUTION, "ACCEPTED", ())
+    with pytest.raises(ValueError):
+        SafetyDecision(False, RiskTier.HIGH_CONSEQUENCE, "REJECTED", ())
