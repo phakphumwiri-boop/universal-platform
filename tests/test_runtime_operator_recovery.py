@@ -97,15 +97,55 @@ def quarantined_worker(tmp_path, *, pool_id="operator-recovery"):
     return allocator, lease, identity
 
 
-def service_for(allocator, inspector, authorizer):
+def service_for(allocator, inspector, authorizer, *, clock=None):
     return OperatorRecoveryService(
         allocator,
         inspector,
         authorizer,
         max_evidence_age=timedelta(seconds=10),
         max_authentication_age=timedelta(minutes=2),
+        clock=clock,
     )
 
+
+
+
+def test_operator_cannot_override_trusted_recovery_clock(tmp_path):
+    allocator, lease, _identity = quarantined_worker(tmp_path, pool_id="clock-override")
+    inspector = StaticInspector(ProcessLiveness.ABSENT)
+    fixed_now = datetime.now(UTC)
+    service = service_for(
+        allocator,
+        inspector,
+        StaticAuthorizer(authenticated_at=fixed_now - timedelta(hours=1)),
+        clock=lambda: fixed_now,
+    )
+
+    with pytest.raises(TypeError):
+        service.recover(
+            lease.lease_id,
+            "attempted caller clock override",
+            object(),
+            now=fixed_now + timedelta(days=365),
+        )
+
+    assert inspector.calls == 0
+    assert allocator.active_leases() == (lease,)
+
+
+def test_operator_recovery_rejects_naive_trusted_clock(tmp_path):
+    allocator, lease, _identity = quarantined_worker(tmp_path, pool_id="naive-clock")
+    service = service_for(
+        allocator,
+        StaticInspector(ProcessLiveness.ABSENT),
+        StaticAuthorizer(),
+        clock=lambda: datetime(2026, 11, 29),
+    )
+
+    with pytest.raises(ValueError, match="trusted clock"):
+        service.recover(lease.lease_id, "invalid host clock", object())
+
+    assert allocator.active_leases() == (lease,)
 
 def test_operator_recovery_requires_host_authorization_before_inspection(tmp_path):
     allocator, lease, _identity = quarantined_worker(tmp_path)

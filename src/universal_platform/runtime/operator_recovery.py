@@ -6,6 +6,7 @@ identity provider and must not be wired to a mock authorizer in production.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -88,6 +89,7 @@ class OperatorRecoveryService:
         max_evidence_age: timedelta = timedelta(seconds=30),
         max_authentication_age: timedelta = timedelta(minutes=5),
         allowed_clock_skew: timedelta = timedelta(seconds=2),
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not isinstance(allocator, DurableResourceAllocator):
             raise TypeError("allocator must be a DurableResourceAllocator")
@@ -108,23 +110,24 @@ class OperatorRecoveryService:
         self._authorizer = authorizer
         self._max_evidence_age = max_evidence_age
         self._max_authentication_age = max_authentication_age
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be a trusted callable returning a timezone-aware datetime")
         self._allowed_clock_skew = allowed_clock_skew
+        self._clock = clock if clock is not None else lambda: datetime.now(UTC)
 
     def recover(
         self,
         lease_id: str,
         reason: str,
         operator_context: object,
-        *,
-        now: datetime | None = None,
     ) -> OperatorRecoveryResult:
         if not isinstance(lease_id, str) or not lease_id.strip():
             raise ValueError("lease_id must be a non-empty string")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000 or "\x00" in reason:
             raise ValueError("reason must be non-empty, NUL-free and at most 2000 characters")
-        captured = now or datetime.now(UTC)
+        captured = self._clock()
         if not isinstance(captured, datetime) or captured.tzinfo is None or captured.utcoffset() is None:
-            raise ValueError("now must be timezone-aware")
+            raise ValueError("trusted clock must return a timezone-aware datetime")
 
         principal = self._authorizer.authenticate_and_authorize(
             operator_context,
