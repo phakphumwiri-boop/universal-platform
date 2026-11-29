@@ -31,7 +31,7 @@ def _validate_details_shape(value: Any, *, depth: int = 0) -> None:
             raise ValueError("details object exceeds the maximum item count")
         for key, item in value.items():
             if not isinstance(key, str):
-                raise ValueError("details object keys must be strings")
+                raise TypeError("details object keys must be strings")
             _validate_details_shape(item, depth=depth + 1)
         return
     if isinstance(value, list):
