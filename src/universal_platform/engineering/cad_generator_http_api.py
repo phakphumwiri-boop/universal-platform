@@ -484,13 +484,13 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                     raise _HTTPError(400, "INVALID_LIMIT", "limit must be an integer from 1 through 500")
                 if str(offset) != raw_offset or not 0 <= offset <= 1_000_000:
                     raise _HTTPError(400, "INVALID_OFFSET", "offset must be an integer from 0 through 1000000")
-                records = store.list(limit=limit, offset=offset)
+                records, has_more = store.list_page(limit=limit, offset=offset)
                 return 200, {
                     "workspaces": [record.to_dict() for record in records],
                     "count": len(records),
                     "limit": limit,
                     "offset": offset,
-                    "has_more": len(records) == limit,
+                    "has_more": has_more,
                 }
             if self.command == "POST":
                 body = self._read_json()
