@@ -64,6 +64,36 @@ class FeatureHistoryNavigationUnavailable(RuntimeError):
         super().__init__(code)
 
 
+def _require_revision(value: object, label: str, *, maximum: int | None = None) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise InvalidModelError(f"{label} must be a positive integer")
+    if maximum is not None and value > maximum:
+        raise InvalidModelError(f"{label} must be earlier than the containing revision")
+
+
+def _require_digest(value: object, label: str, *, optional: bool = False) -> None:
+    if optional and value is None:
+        return
+    if not isinstance(value, str) or not _HEX_DIGEST.fullmatch(value):
+        raise InvalidModelError(f"{label} must be a lowercase SHA-256 digest")
+
+
+def _require_history_id(value: object, label: str) -> None:
+    if not isinstance(value, str) or not _HISTORY_ID.fullmatch(value):
+        raise InvalidModelError(f"{label} must be a stable lowercase history identifier")
+
+
+def _require_timestamp(value: object, label: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidModelError(f"{label} must be a non-empty timestamp")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise InvalidModelError(f"{label} must be a valid ISO 8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise InvalidModelError(f"{label} must include a timezone")
+
+
 @dataclass(frozen=True, slots=True)
 class FeatureHistoryRevision:
     history_id: str
@@ -77,6 +107,32 @@ class FeatureHistoryRevision:
     target_revision: int | None = None
     merge_provenance: FeatureHistoryMergeProvenance | None = None
 
+    def __post_init__(self) -> None:
+        _require_history_id(self.history_id, "history_id")
+        _require_revision(self.revision, "revision")
+        _require_digest(self.parent_sha256, "parent_sha256", optional=True)
+        _require_digest(self.content_sha256, "content_sha256")
+        _require_timestamp(self.created_at, "created_at")
+        if not isinstance(self.history, FeatureHistory) or self.history.history_id != self.history_id:
+            raise InvalidModelError("revision history must match its history_id")
+        if not isinstance(self.operation, str) or self.operation not in {"legacy", "create", "edit", "undo", "redo", "merge"}:
+            raise InvalidModelError("revision operation is unsupported")
+        for label, value in (
+            ("source_revision", self.source_revision),
+            ("target_revision", self.target_revision),
+        ):
+            if value is not None:
+                _require_revision(value, label, maximum=self.revision - 1)
+        if self.operation == "create" and self.source_revision is not None:
+            raise InvalidModelError("create revision cannot reference a source revision")
+        if self.operation == "merge":
+            if not isinstance(self.merge_provenance, FeatureHistoryMergeProvenance):
+                raise InvalidModelError("merge revision requires merge provenance")
+            if self.source_revision is None or self.target_revision is not None:
+                raise InvalidModelError("merge revision source/target metadata is inconsistent")
+        elif self.merge_provenance is not None:
+            raise InvalidModelError("non-merge revision cannot contain merge provenance")
+
 
 @dataclass(frozen=True, slots=True)
 class FeatureHistoryMergeProvenance:
@@ -87,6 +143,20 @@ class FeatureHistoryMergeProvenance:
     fork_revision: int
     fork_sha256: str
     algorithm_version: str
+
+    def __post_init__(self) -> None:
+        _require_history_id(self.source_history_id, "source_history_id")
+        _require_history_id(self.root_history_id, "root_history_id")
+        if self.source_history_id == self.root_history_id:
+            raise InvalidModelError("merge source history must differ from its root history")
+        _require_revision(self.source_revision, "source_revision")
+        _require_revision(self.fork_revision, "fork_revision")
+        if self.fork_revision > self.source_revision:
+            raise InvalidModelError("fork_revision cannot exceed source_revision")
+        _require_digest(self.source_sha256, "source_sha256")
+        _require_digest(self.fork_sha256, "fork_sha256")
+        if not isinstance(self.algorithm_version, str) or not self.algorithm_version.strip():
+            raise InvalidModelError("algorithm_version must be a non-empty string")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -109,6 +179,17 @@ class FeatureHistoryBranch:
     fork_sha256: str
     created_at: str
 
+    def __post_init__(self) -> None:
+        _require_history_id(self.branch_history_id, "branch_history_id")
+        _require_history_id(self.root_history_id, "root_history_id")
+        if self.branch_history_id == self.root_history_id:
+            raise InvalidModelError("branch_history_id must differ from root_history_id")
+        if not isinstance(self.branch_name, str) or not _BRANCH_NAME.fullmatch(self.branch_name) or len(self.branch_name) > 64:
+            raise InvalidModelError("branch_name must be a lowercase stable name of at most 64 characters")
+        _require_revision(self.fork_revision, "fork_revision")
+        _require_digest(self.fork_sha256, "fork_sha256")
+        _require_timestamp(self.created_at, "created_at")
+
     def to_dict(self) -> dict[str, object]:
         return {
             "branch_history_id": self.branch_history_id,
@@ -128,6 +209,19 @@ class FeatureHistoryNavigationState:
     can_redo: bool
     undo_depth: int
     redo_depth: int
+
+    def __post_init__(self) -> None:
+        _require_history_id(self.history_id, "history_id")
+        _require_revision(self.current_revision, "current_revision")
+        if type(self.can_undo) is not bool or type(self.can_redo) is not bool:
+            raise InvalidModelError("navigation availability flags must be booleans")
+        for label, value in (("undo_depth", self.undo_depth), ("redo_depth", self.redo_depth)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise InvalidModelError(f"{label} must be a non-negative integer")
+        if self.can_undo != (self.undo_depth > 0) or self.can_redo != (self.redo_depth > 0):
+            raise InvalidModelError("navigation availability flags must match stack depths")
+        if self.undo_depth + self.redo_depth > self.current_revision - 1:
+            raise InvalidModelError("navigation depths exceed available prior revisions")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -353,6 +447,13 @@ class SQLiteFeatureHistoryStore:
             raise FeatureHistoryStoreIntegrityError("navigation stack JSON is invalid") from exc
         if not isinstance(undo_stack, list) or not isinstance(redo_stack, list):
             raise FeatureHistoryStoreIntegrityError("navigation stacks must be JSON arrays")
+        if (
+            _canonical_json(undo_stack) != row[0]
+            or _canonical_json(redo_stack) != row[1]
+        ):
+            raise FeatureHistoryStoreIntegrityError(
+                "navigation stack JSON is not canonical"
+            )
         for stack in (undo_stack, redo_stack):
             if any(
                 isinstance(item, bool) or not isinstance(item, int)

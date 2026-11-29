@@ -199,3 +199,35 @@ def test_three_way_merge_rejects_same_history_id_and_returns_serializable_confli
     )
     with pytest.raises(InvalidModelError, match="different history IDs"):
         merge_feature_histories(history, history, history)
+
+
+def test_merge_result_records_reject_malformed_public_values():
+    from universal_platform.engineering.feature_history_merge import (
+        FeatureHistoryMergeConflict,
+        FeatureHistoryMergeResult,
+    )
+
+    with pytest.raises(InvalidModelError, match="category"):
+        FeatureHistoryMergeConflict("", None, "detail")
+    with pytest.raises(InvalidModelError, match="feature_id"):
+        FeatureHistoryMergeConflict("node_content", " ", "detail")
+    with pytest.raises(InvalidModelError, match="detail"):
+        FeatureHistoryMergeConflict("node_content", None, "")
+    with pytest.raises(InvalidModelError, match="immutable tuple"):
+        FeatureHistoryMergeResult(None, [])
+    with pytest.raises(InvalidModelError, match="either a merged history"):
+        FeatureHistoryMergeResult(None, ())
+    with pytest.raises(InvalidModelError, match="either a merged history"):
+        FeatureHistoryMergeResult(
+            make_history("part.result", (FeatureNode.create("a", FeatureKind.MESH),), ("a",)),
+            (FeatureHistoryMergeConflict("node_content", "a", "conflict"),),
+        )
+
+
+def test_merge_result_requires_a_conflict_for_failed_outcome():
+    from universal_platform.engineering.feature_history_merge import (
+        FeatureHistoryMergeResult,
+    )
+
+    with pytest.raises(InvalidModelError, match="either a merged history"):
+        FeatureHistoryMergeResult(None, ())

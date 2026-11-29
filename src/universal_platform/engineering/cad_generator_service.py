@@ -59,6 +59,12 @@ class CADGeneratorRun:
     source_revision: FeatureHistoryRevision
     regeneration: FeatureRegenerationResult
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.source_revision, FeatureHistoryRevision):
+            raise InvalidModelError("source_revision must be a FeatureHistoryRevision")
+        if not isinstance(self.regeneration, FeatureRegenerationResult):
+            raise InvalidModelError("regeneration must be a FeatureRegenerationResult")
+
     @property
     def successful(self) -> bool:
         return self.regeneration.successful
@@ -91,6 +97,28 @@ class CADGeneratorBooleanRun:
     assembly: BooleanShellAssemblyResult
     arrangement: FacetedBooleanArrangement | None = None
     resource_usage: tuple[tuple[str, int], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.selection, BooleanBoundarySelection):
+            raise InvalidModelError("selection must be a BooleanBoundarySelection")
+        if not isinstance(self.assembly, BooleanShellAssemblyResult):
+            raise InvalidModelError("assembly must be a BooleanShellAssemblyResult")
+        if self.arrangement is not None and not isinstance(self.arrangement, FacetedBooleanArrangement):
+            raise InvalidModelError("arrangement must be a FacetedBooleanArrangement or None")
+        if not isinstance(self.resource_usage, tuple):
+            raise InvalidModelError("resource_usage must be an immutable tuple")
+        names: list[str] = []
+        for item in self.resource_usage:
+            if not isinstance(item, tuple) or len(item) != 2:
+                raise InvalidModelError("resource_usage entries must be (name, amount) tuples")
+            name, amount = item
+            if not isinstance(name, str) or not name:
+                raise InvalidModelError("resource_usage names must be non-empty strings")
+            if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+                raise InvalidModelError("resource_usage amounts must be non-negative integers")
+            names.append(name)
+        if names != sorted(set(names)):
+            raise InvalidModelError("resource_usage names must be unique and sorted")
 
     def to_dict(self) -> dict[str, object]:
         return {

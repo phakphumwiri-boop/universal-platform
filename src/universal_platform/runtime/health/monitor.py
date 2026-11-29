@@ -31,11 +31,17 @@ class ResourceHealthRule:
     severity: str = "WARNING"
 
     def __post_init__(self) -> None:
-        if not self.metric_name.strip() or not self.unit.strip():
-            raise ValueError("metric_name and unit must be non-empty")
+        if not isinstance(self.metric_name, str) or not self.metric_name.strip():
+            raise ValueError("metric_name must be a non-empty string")
+        if not isinstance(self.unit, str) or not self.unit.strip():
+            raise ValueError("unit must be a non-empty string")
         if not isinstance(self.comparison, ThresholdComparison):
             raise ValueError("comparison must be a ThresholdComparison")  # noqa: TRY004
-        if isinstance(self.threshold, bool) or not isinstance(self.threshold, (int, float)) or not isfinite(self.threshold):
+        if (
+            isinstance(self.threshold, bool)
+            or not isinstance(self.threshold, (int, float))
+            or not isfinite(float(self.threshold))
+        ):
             raise ValueError("threshold must be finite")
         if not isinstance(self.severity, str) or self.severity not in {"WARNING", "CRITICAL"}:
             raise ValueError("severity must be WARNING or CRITICAL")
@@ -64,6 +70,8 @@ class ResourceHealthMonitor:
     """Evaluates registered metric thresholds and moves ACTIVE resources to SUSPECT."""
 
     def __init__(self, registry: ResourceRegistry, rules: tuple[ResourceHealthRule, ...]) -> None:
+        if not isinstance(registry, ResourceRegistry):
+            raise TypeError("registry must be a ResourceRegistry")
         if not isinstance(rules, tuple) or not rules:
             raise ValueError("rules must be a non-empty immutable tuple")
         if any(not isinstance(rule, ResourceHealthRule) for rule in rules):
@@ -75,6 +83,8 @@ class ResourceHealthMonitor:
         self._rules = rules
 
     def evaluate(self, snapshot: ResourceSnapshot) -> ResourceHealthAssessment:
+        if not isinstance(snapshot, ResourceSnapshot):
+            raise TypeError("snapshot must be a ResourceSnapshot")
         record = self._registry.get(snapshot.resource_id)
         latest = self._registry.latest_resource_snapshot(snapshot.resource_id)
         if latest.sequence != snapshot.sequence:

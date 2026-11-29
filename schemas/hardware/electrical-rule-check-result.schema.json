@@ -9,8 +9,8 @@
     "ruleset_version": {"const": "1.0"},
     "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "status": {"enum": ["PASS", "FAIL", "SKIPPED", "UNKNOWN", "NOT_APPLICABLE"]},
-    "evaluated_rule_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
-    "skipped_rule_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "evaluated_rule_ids": {"type": "array", "uniqueItems": true, "items": {"enum": ["ERC-PIN-001", "ERC-NET-001", "ERC-NET-002", "ERC-NET-003", "ERC-NET-004", "ERC-NET-005"]}},
+    "skipped_rule_ids": {"type": "array", "uniqueItems": true, "items": {"enum": ["ERC-PIN-001", "ERC-NET-001", "ERC-NET-002", "ERC-NET-003", "ERC-NET-004", "ERC-NET-005"]}},
     "summary": {
       "type": "object",
       "additionalProperties": false,
@@ -33,7 +33,7 @@
       "required": ["finding_id", "rule_id", "rule_version", "severity", "status", "object_refs", "message", "recommendation", "evidence"],
       "properties": {
         "finding_id": {"type": "string", "minLength": 1},
-        "rule_id": {"type": "string", "pattern": "^ERC-[A-Z]+-[0-9]{3}$"},
+        "rule_id": {"enum": ["ERC-PIN-001", "ERC-NET-001", "ERC-NET-002", "ERC-NET-003", "ERC-NET-004", "ERC-NET-005"]},
         "rule_version": {"type": "string", "minLength": 1},
         "severity": {"enum": ["BLOCKER", "ERROR", "WARNING", "INFO"]},
         "status": {"const": "FAIL"},

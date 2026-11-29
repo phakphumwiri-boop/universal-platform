@@ -281,3 +281,36 @@ def test_incremental_regeneration_failure_still_discards_all_partial_artifacts()
     assert result.artifacts == ()
     assert result.reused_feature_ids == ("sketch.profile",)
     assert result.recomputed_feature_ids == ()
+
+
+@pytest.mark.parametrize(
+    "parameters_json",
+    [
+        '{"width":1,"width":2}',
+        '{"width":NaN}',
+        '{"width":Infinity}',
+        '{"width":-Infinity}',
+        '[]',
+    ],
+)
+def test_feature_node_rejects_duplicate_keys_nonfinite_and_non_object_json(
+    parameters_json,
+):
+    with pytest.raises(InvalidModelError, match="feature parameters_json"):
+        FeatureNode(
+            "feature.invalid-parameters",
+            FeatureKind.MESH,
+            (),
+            parameters_json,
+        )
+
+
+def test_feature_node_normalizes_valid_parameter_json_deterministically():
+    node = FeatureNode(
+        "feature.normalized-parameters",
+        FeatureKind.MESH,
+        (),
+        '{ "z": 2, "a": {"right": 1, "left": 0} }',
+    )
+
+    assert node.parameters_json == '{"a":{"left":0,"right":1},"z":2}'

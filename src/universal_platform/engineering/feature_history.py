@@ -28,6 +28,19 @@ from .sketch_region import SketchRegionConversionResult, sketch_to_planar_region
 _FEATURE_ID = re.compile(r"^[a-z0-9]+(?:[._/-][a-z0-9]+)*$")
 
 
+def _reject_duplicate_parameter_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate feature parameter key: {key}")
+        result[key] = value
+    return result
+
+
+def _reject_nonfinite_parameter_constant(value: str) -> None:
+    raise ValueError(f"non-finite feature parameter constant is not allowed: {value}")
+
+
 class FeatureKind(str, Enum):
     SKETCH_PROFILE = "SKETCH_PROFILE"
     PLANAR_BOOLEAN = "PLANAR_BOOLEAN"
@@ -67,12 +80,20 @@ class FeatureNode:
         if not isinstance(self.parameters_json, str):
             raise InvalidModelError("feature parameters must be canonical JSON text")
         try:
-            raw = loads(self.parameters_json)
-        except Exception as exc:
-            raise InvalidModelError("feature parameters_json must contain valid JSON") from exc
-        if not isinstance(raw, dict):
-            raise InvalidModelError("feature parameters must be a JSON object")
-        canonical = dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            raw = loads(
+                self.parameters_json,
+                object_pairs_hook=_reject_duplicate_parameter_keys,
+                parse_constant=_reject_nonfinite_parameter_constant,
+            )
+            if not isinstance(raw, dict):
+                raise TypeError("feature parameters must be a JSON object")
+            canonical = dumps(
+                raw, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+        except (TypeError, ValueError) as exc:
+            raise InvalidModelError(
+                "feature parameters_json must be valid JSON: expected a finite JSON object without duplicate keys"
+            ) from exc
         object.__setattr__(self, "parameters_json", canonical)
 
     @classmethod

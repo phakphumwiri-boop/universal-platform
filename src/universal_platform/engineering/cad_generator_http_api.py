@@ -13,11 +13,11 @@ from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from math import isfinite
 from pathlib import Path
 from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
-from uuid import uuid4
 
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
@@ -31,6 +31,7 @@ from .feature_history_store import (
     FeatureHistoryStoreIntegrityError,
 )
 from .module_registry import ModuleRegistry
+from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 from .workspace_store import (
     SQLiteWorkspaceStore,
     WorkspaceNotFoundError,
@@ -39,7 +40,7 @@ from .workspace_store import (
 )
 
 _HISTORY_ID = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+_REQUEST_ID = REQUEST_ID_PATTERN
 _MAX_BODY_DEFAULT = 1_048_576
 _AUDIT_SCHEMA_VERSION = 1
 
@@ -483,13 +484,13 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                     raise _HTTPError(400, "INVALID_LIMIT", "limit must be an integer from 1 through 500")
                 if str(offset) != raw_offset or not 0 <= offset <= 1_000_000:
                     raise _HTTPError(400, "INVALID_OFFSET", "offset must be an integer from 0 through 1000000")
-                records = store.list(limit=limit, offset=offset)
+                records, has_more = store.list_page(limit=limit, offset=offset)
                 return 200, {
                     "workspaces": [record.to_dict() for record in records],
                     "count": len(records),
                     "limit": limit,
                     "offset": offset,
-                    "has_more": len(records) == limit,
+                    "has_more": has_more,
                 }
             if self.command == "POST":
                 body = self._read_json()
@@ -824,12 +825,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         raise _HTTPError(404, "NOT_FOUND", "Route was not found")
 
     def _handle_request(self) -> None:
-        supplied_request_id = self.headers.get("X-Request-ID", "")
-        request_id = (
-            supplied_request_id
-            if _REQUEST_ID.fullmatch(supplied_request_id)
-            else str(uuid4())
-        )
+        request_id = resolve_request_id(self.headers.get("X-Request-ID"))
         path = urlsplit(self.path).path
         peer = self.client_address[0]
         audit = self.server.audit_log
@@ -985,8 +981,14 @@ def create_cad_generator_http_server(
         raise ValueError("port must be an integer from 0 to 65535")
     if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int) or not 1 <= max_request_bytes <= 16_777_216:
         raise ValueError("max_request_bytes must be between 1 and 16777216")
-    if isinstance(request_timeout_seconds, bool) or not isinstance(request_timeout_seconds, (int, float)) or request_timeout_seconds <= 0 or request_timeout_seconds > 30:
-        raise ValueError("request_timeout_seconds must be greater than 0 and at most 30")
+    if (
+        isinstance(request_timeout_seconds, bool)
+        or not isinstance(request_timeout_seconds, (int, float))
+        or not isfinite(request_timeout_seconds)
+        or request_timeout_seconds <= 0
+        or request_timeout_seconds > 30
+    ):
+        raise ValueError("request_timeout_seconds must be finite, greater than 0 and at most 30")
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,

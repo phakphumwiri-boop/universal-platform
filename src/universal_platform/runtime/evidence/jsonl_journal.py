@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import stat
 from collections.abc import Iterator, Mapping
@@ -10,6 +11,85 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
+
+
+class _DuplicateJsonKeyError(ValueError):
+    """Raised when a JSON object repeats a key."""
+
+
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJsonKeyError(
+                f"journal record contains duplicate JSON key: {key!r}"
+            )
+        result[key] = value
+    return result
+
+
+def _reject_nonstandard_json_constant(value: str):
+    """Reject NaN and infinities, which are not valid RFC 8259 JSON values."""
+    raise ValueError(f"journal record contains non-standard JSON constant: {value}")
+
+
+class _FrozenDict(dict):
+    """A dict-compatible immutable container for verified JSON snapshots."""
+
+    def __init__(self, values=()):
+        dict.__init__(self, values)
+
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("verified journal snapshots are immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    clear = _immutable
+    pop = _immutable
+    popitem = _immutable
+    setdefault = _immutable
+    update = _immutable
+    __ior__ = _immutable
+
+
+class _FrozenList(list):
+    """A list-compatible immutable container for verified JSON snapshots."""
+
+    def __init__(self, values=()):
+        list.__init__(self, values)
+
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("verified journal snapshots are immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    append = _immutable
+    clear = _immutable
+    extend = _immutable
+    insert = _immutable
+    pop = _immutable
+    remove = _immutable
+    reverse = _immutable
+    sort = _immutable
+    __iadd__ = _immutable
+    __imul__ = _immutable
+
+
+def _freeze_json_value(value: object) -> object:
+    """Recursively freeze JSON containers while preserving their JSON types."""
+    if isinstance(value, dict):
+        return _FrozenDict((key, _freeze_json_value(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return _FrozenList(_freeze_json_value(item) for item in value)
+    return value
+
+
+def _parse_finite_json_float(value: str) -> float:
+    """Reject syntactically valid JSON numbers that overflow to infinity."""
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"journal record contains a non-finite JSON number: {value}")
+    return parsed
 
 
 class JsonlHashChainJournal:
@@ -87,7 +167,8 @@ class JsonlHashChainJournal:
                 sequence, previous_hash, _legacy_count, records = self._verify_bytes(
                     current, include_records=True
                 )
-                proposed = tuple(build_records(tuple(dict(item) for item in records)))
+                verified_snapshot = tuple(_freeze_json_value(item) for item in records)
+                proposed = tuple(build_records(verified_snapshot))
                 payloads: list[bytes] = []
                 envelopes: list[dict[str, object]] = []
                 for record in proposed:
@@ -115,12 +196,27 @@ class JsonlHashChainJournal:
                 if combined:
                     os.lseek(descriptor, 0, os.SEEK_END)
                     view = memoryview(combined)
-                    while view:
-                        written = os.write(descriptor, view)
-                        if written <= 0:
-                            raise OSError("incomplete journal transaction append")
-                        view = view[written:]
-                    os.fsync(descriptor)
+                    try:
+                        while view:
+                            written = os.write(descriptor, view)
+                            if written <= 0:
+                                raise OSError("incomplete journal transaction append")
+                            view = view[written:]
+                        os.fsync(descriptor)
+                    except BaseException:
+                        # A short write or failed fsync must not strand a partial
+                        # transaction that makes every later replay fail closed.
+                        # Restore the exact pre-transaction length while the
+                        # cross-process lock is still held, then make rollback
+                        # durable before propagating the original failure.
+                        try:
+                            os.ftruncate(descriptor, len(current))
+                            os.fsync(descriptor)
+                        except BaseException as rollback_error:
+                            raise OSError(
+                                "journal append failed and rollback could not be made durable"
+                            ) from rollback_error
+                        raise
                 return tuple(envelopes)
             finally:
                 os.close(descriptor)
@@ -284,8 +380,15 @@ class JsonlHashChainJournal:
             if len(raw) + 1 > self.max_record_bytes:
                 raise ValueError("journal record exceeds the configured byte limit")
             try:
-                envelope = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                envelope = json.loads(
+                    raw.decode("utf-8"),
+                    object_pairs_hook=_reject_duplicate_json_keys,
+                    parse_constant=_reject_nonstandard_json_constant,
+                    parse_float=_parse_finite_json_float,
+                )
+            except _DuplicateJsonKeyError:
+                raise
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 raise ValueError("journal contains invalid JSON") from exc
             if not isinstance(envelope, dict):
                 raise ValueError("journal record must be a JSON object")  # noqa: TRY004
@@ -300,6 +403,11 @@ class JsonlHashChainJournal:
                 continue
             if present != self._CHAIN_FIELDS:
                 raise ValueError("journal chain metadata is incomplete")
+            # Chained records must use the exact canonical byte representation
+            # emitted by append(). json.loads alone accepts duplicate object
+            # keys and non-canonical whitespace, which can hide altered input.
+            if self._canonical_json(envelope) != raw:
+                raise ValueError("journal record is not canonical JSON")
             chain_started = True
             claimed_hash = envelope.pop("record_hash")
             claimed_sequence = envelope.get("sequence")

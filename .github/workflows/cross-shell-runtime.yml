@@ -6,6 +6,7 @@ on:
       - "main"
       - "docs/phase-0-complete-requirements"
       - "ci/cross-shell-runtime-validation"
+      - "feat/**"
   pull_request:
     branches:
       - "main"

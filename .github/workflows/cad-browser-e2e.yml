@@ -17,6 +17,7 @@ on:
     branches:
       - main
       - docs/phase-0-complete-requirements
+      - "feat/**"
     paths:
       - "e2e/**"
       - "src/universal_platform/engineering/static/**"

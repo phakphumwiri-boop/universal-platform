@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
 from threading import RLock
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 _SCHEMA_VERSION = 1
 _MAX_NAME_LENGTH = 120
@@ -45,34 +46,94 @@ class WorkspaceRecord:
     created_at: str
     updated_at: str
 
+    def __post_init__(self) -> None:
+        try:
+            if not isinstance(self.workspace_id, str):
+                raise TypeError("workspace_id must be a canonical UUID")
+            try:
+                canonical_workspace_id = str(UUID(self.workspace_id))
+            except (ValueError, AttributeError) as exc:
+                raise ValueError("workspace_id must be a canonical UUID") from exc
+            if canonical_workspace_id != self.workspace_id:
+                raise ValueError("workspace_id must be a canonical UUID")
+            _validate_text(self.name, "name", _MAX_NAME_LENGTH, required=True)
+            _validate_text(self.description, "description", _MAX_DESCRIPTION_LENGTH, required=False)
+            if isinstance(self.revision, bool) or not isinstance(self.revision, int) or self.revision < 1:
+                raise ValueError("revision must be a positive integer")
+            if not isinstance(self.metadata, dict):
+                raise TypeError("metadata must be an object")
+            _validate_json_value(self.metadata)
+            for label, value in (("created_at", self.created_at), ("updated_at", self.updated_at)):
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{label} must be a non-empty timestamp")
+                parsed = datetime.fromisoformat(value)
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    raise ValueError(f"{label} must include a timezone")
+            object.__setattr__(self, "metadata", deepcopy(self.metadata))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid workspace record: {exc}") from exc
+
+    def __getattribute__(self, name: str) -> Any:
+        value = object.__getattribute__(self, name)
+        if name == "metadata":
+            return deepcopy(value)
+        return value
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "workspace_id": self.workspace_id,
             "name": self.name,
             "description": self.description,
-            "metadata": dict(self.metadata),
+            "metadata": deepcopy(self.metadata),
             "revision": self.revision,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
 
 
-def _validate_json_value(value: object, path: str = "metadata") -> None:
+def _validate_json_value(
+    value: object,
+    path: str = "metadata",
+    *,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+    _budget: list[int] | None = None,
+) -> None:
+    if _seen is None:
+        _seen = set()
+    if _budget is None:
+        _budget = [10_000]
+    _budget[0] -= 1
+    if _budget[0] < 0 or _depth > 64:
+        raise ValueError(f"{path} exceeds JSON validation limits")
     if value is None or isinstance(value, (str, bool, int)):
         return
     if isinstance(value, float):
         if not isfinite(value):
             raise ValueError(f"{path} must not contain non-finite numbers")
         return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, f"{path}[{index}]")
-        return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"{path} object keys must be strings")
-            _validate_json_value(item, f"{path}.{key}")
+    if isinstance(value, (list, dict)):
+        identity = id(value)
+        if identity in _seen:
+            raise ValueError(f"{path} must not contain circular references")
+        _seen.add(identity)
+        try:
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    _validate_json_value(
+                        item, f"{path}[{index}]", _seen=_seen,
+                        _depth=_depth + 1, _budget=_budget,
+                    )
+            else:
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise TypeError(f"{path} object keys must be strings")
+                    _validate_json_value(
+                        item, f"{path}.{key}", _seen=_seen,
+                        _depth=_depth + 1, _budget=_budget,
+                    )
+        finally:
+            _seen.remove(identity)
         return
     raise ValueError(f"{path} must contain only JSON-compatible values")
 
@@ -147,8 +208,9 @@ class SQLiteWorkspaceStore:
 
     @staticmethod
     def _decode(row: sqlite3.Row) -> WorkspaceRecord:
+        encoded_metadata = row["metadata_json"]
         try:
-            metadata = json.loads(row["metadata_json"])
+            metadata = json.loads(encoded_metadata)
         except (TypeError, json.JSONDecodeError) as exc:
             raise WorkspaceStoreIntegrityError(
                 "stored workspace metadata is invalid JSON"
@@ -157,15 +219,30 @@ class SQLiteWorkspaceStore:
             raise WorkspaceStoreIntegrityError(
                 "stored workspace metadata must be a JSON object"
             )
-        return WorkspaceRecord(
-            workspace_id=row["workspace_id"],
-            name=row["name"],
-            description=row["description"],
-            metadata=metadata,
-            revision=int(row["revision"]),
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        try:
+            canonical_metadata = _canonical_json(metadata)
+        except (TypeError, ValueError) as exc:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace metadata contains invalid JSON values"
+            ) from exc
+        if canonical_metadata != encoded_metadata:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace metadata is not canonical JSON"
+            )
+        try:
+            return WorkspaceRecord(
+                workspace_id=row["workspace_id"],
+                name=row["name"],
+                description=row["description"],
+                metadata=metadata,
+                revision=row["revision"],
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace record violates its data contract"
+            ) from exc
 
     def create(
         self,
@@ -233,6 +310,23 @@ class SQLiteWorkspaceStore:
                 (limit, offset),
             ).fetchall()
         return tuple(self._decode(row) for row in rows)
+
+    def list_page(
+        self, *, limit: int = 100, offset: int = 0
+    ) -> tuple[tuple[WorkspaceRecord, ...], bool]:
+        """Return one stable page and an exact has-more flag from one SQL read."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be an integer from 1 through 500")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 1_000_000:
+            raise ValueError("offset must be an integer from 0 through 1000000")
+        with self._lock, closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM workspaces "
+                "ORDER BY updated_at DESC, workspace_id LIMIT ? OFFSET ?",
+                (limit + 1, offset),
+            ).fetchall()
+        has_more = len(rows) > limit
+        return tuple(self._decode(row) for row in rows[:limit]), has_more
 
     def update(
         self,

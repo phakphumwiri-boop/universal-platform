@@ -137,6 +137,47 @@ def test_request_id_is_propagated_and_invalid_values_are_replaced(api):
         assert payload["request_id"] == generated
 
 
+def test_request_id_is_preserved_across_unauthorized_error_and_audit(api):
+    base, audit, _ = api
+    supplied = "calendar-error-123"
+
+    request = Request(
+        base + "/v1/modules",
+        headers={
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 401
+    assert payload["error"] == {
+        "code": "UNAUTHORIZED",
+        "message": "A valid bearer token is required",
+    }
+    assert payload["request_id"] == supplied
+    assert response.headers["X-Request-ID"] == supplied
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    assert [event["event"] for event in events] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert all(event["request_id"] == supplied for event in events)
+    assert events[-1]["status"] == 401
+    assert events[-1]["outcome"] == "UNAUTHORIZED"
+
+
 def test_local_authoring_ui_is_served_same_origin_without_exposing_cors(api):
     base, audit, _ = api
     with urlopen(base + "/", timeout=3) as response:
@@ -526,6 +567,21 @@ def test_http_api_rejects_unsafe_bind_and_weak_credentials(tmp_path):
     with pytest.raises(ValueError, match="port"):
         create_cad_generator_http_server(
             service, audit_log=audit, bearer_token=TOKEN, port=65536
+        )
+
+@pytest.mark.parametrize("timeout", (float("nan"), float("inf"), float("-inf"), 0, -1, True))
+def test_http_api_rejects_non_finite_or_invalid_request_timeouts(tmp_path, timeout):
+    service = CADGeneratorService(
+        SQLiteFeatureHistoryStore(tmp_path / "source.sqlite3"),
+        SQLiteFeatureArtifactCache(tmp_path / "artifacts.sqlite3"),
+    )
+    audit = SQLiteCADAPIAuditLog(tmp_path / "audit.sqlite3")
+    with pytest.raises(ValueError, match="request_timeout_seconds"):
+        create_cad_generator_http_server(
+            service,
+            audit_log=audit,
+            bearer_token=TOKEN,
+            request_timeout_seconds=timeout,
         )
 
 
@@ -1218,6 +1274,32 @@ def test_workspace_http_api_paginates_without_hiding_older_records(workspace_api
     assert audit.verify()
 
 
+def test_workspace_http_api_has_more_is_false_on_exact_page_boundary(workspace_api):
+    base, audit, _store = workspace_api
+    for index in range(4):
+        status, _created = send(
+            base, "/v1/workspaces", method="POST",
+            body={"name": f"Exact page workspace {index}"},
+        )
+        assert status == 201
+
+    status, first = send(base, "/v1/workspaces?limit=2&offset=0")
+    assert status == 200
+    assert first["count"] == 2
+    assert first["has_more"] is True
+
+    status, second = send(base, "/v1/workspaces?limit=2&offset=2")
+    assert status == 200
+    assert second["count"] == 2
+    assert second["has_more"] is False
+
+    status, empty = send(base, "/v1/workspaces?limit=2&offset=4")
+    assert status == 200
+    assert empty["count"] == 0
+    assert empty["has_more"] is False
+    assert audit.verify()
+
+
 def test_workspace_http_api_requires_authentication_and_reports_verified_status(workspace_api):
     base, audit, _store = workspace_api
     status, unauthorized = send(base, "/v1/workspaces", token=None)
@@ -1329,3 +1411,161 @@ def test_control_center_browser_e2e_creates_lists_and_updates_workspaces(workspa
         finally:
             browser.close()
     assert audit.verify()
+
+def test_malformed_request_id_is_replaced_on_unauthorized_error_and_audit(api):
+    base, audit, _ = api
+    request = Request(
+        base + "/v1/modules",
+        headers={
+            "Origin": base,
+            "X-Request-ID": "bad id with spaces",
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    effective_id = response.headers["X-Request-ID"]
+    assert response.code == 401
+    assert effective_id != "bad id with spaces"
+    assert str(UUID(effective_id)) == effective_id
+    assert payload["request_id"] == effective_id
+    assert payload["error"]["code"] == "UNAUTHORIZED"
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    assert [event["event"] for event in events] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert all(event["request_id"] == effective_id for event in events)
+    assert events[-1]["status"] == 401
+    assert events[-1]["outcome"] == "UNAUTHORIZED"
+
+def test_http_api_fails_closed_when_completion_audit_cannot_be_recorded(api, monkeypatch):
+    base, audit, _ = api
+    original_append = audit.append
+
+    def fail_completion(**kwargs):
+        if kwargs.get("event") == "REQUEST_COMPLETED":
+            raise OSError("simulated audit storage failure")
+        return original_append(**kwargs)
+
+    monkeypatch.setattr(audit, "append", fail_completion)
+    supplied = "audit-failure-123"
+    request = Request(
+        base + "/health",
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 503
+    assert response.headers["X-Request-ID"] == supplied
+    assert payload == {
+        "error": {
+            "code": "AUDIT_UNAVAILABLE",
+            "message": "Audit completion could not be recorded",
+        },
+        "request_id": supplied,
+    }
+    assert audit.verify()
+    assert audit.count() == 1
+
+def test_http_api_fails_closed_when_request_audit_cannot_be_started(api, monkeypatch):
+    base, audit, _ = api
+
+    def fail_start(**kwargs):
+        raise OSError("simulated audit storage unavailable")
+
+    monkeypatch.setattr(audit, "append", fail_start)
+    supplied = "audit-start-123"
+    request = Request(
+        base + "/health",
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 503
+    assert response.headers["X-Request-ID"] == supplied
+    assert payload == {
+        "error": {
+            "code": "AUDIT_UNAVAILABLE",
+            "message": "Audit storage is unavailable",
+        },
+        "request_id": supplied,
+    }
+    assert audit.count() == 0
+    assert audit.verify()
+
+@pytest.mark.parametrize(
+    ("path", "method", "expected_status", "expected_code"),
+    (
+        ("/v1/modules/org.unknown.module", "GET", 404, "MODULE_NOT_FOUND"),
+        ("/v1/modules", "POST", 405, "METHOD_NOT_ALLOWED"),
+        ("/v1/modules?unexpected=true", "GET", 400, "UNEXPECTED_QUERY"),
+    ),
+)
+def test_request_id_is_correlated_across_domain_error_responses_and_audit(
+    api, path, method, expected_status, expected_code
+):
+    base, audit, _ = api
+    request_id = f"domain-error-{expected_status}"
+    request = Request(
+        base + path,
+        data=b"{}" if method == "POST" else None,
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": request_id,
+            **({"Content-Type": "application/json"} if method == "POST" else {}),
+        },
+        method=method,
+    )
+    try:
+        response = urlopen(request, timeout=3)
+    except HTTPError as exc:
+        response = exc
+
+    payload = json.loads(response.read())
+    assert response.code == expected_status
+    assert response.headers["X-Request-ID"] == request_id
+    assert payload["request_id"] == request_id
+    assert payload["error"]["code"] == expected_code
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    matching = [event for event in events if event["request_id"] == request_id]
+    assert [event["event"] for event in matching] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert matching[-1]["status"] == expected_status
+    assert matching[-1]["outcome"] == expected_code
+

@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -93,15 +97,61 @@ def quarantined_worker(tmp_path, *, pool_id="operator-recovery"):
     return allocator, lease, identity
 
 
-def service_for(allocator, inspector, authorizer):
+def service_for(allocator, inspector, authorizer, *, clock=None):
     return OperatorRecoveryService(
         allocator,
         inspector,
         authorizer,
         max_evidence_age=timedelta(seconds=10),
         max_authentication_age=timedelta(minutes=2),
+        clock=clock,
     )
 
+
+
+
+def test_operator_cannot_override_trusted_recovery_clock(tmp_path):
+    allocator, lease, _identity = quarantined_worker(tmp_path, pool_id="clock-override")
+    inspector = StaticInspector(ProcessLiveness.ABSENT)
+    fixed_now = datetime.now(UTC)
+    service = service_for(
+        allocator,
+        inspector,
+        StaticAuthorizer(authenticated_at=fixed_now - timedelta(hours=1)),
+        clock=lambda: fixed_now,
+    )
+
+    with pytest.raises(TypeError):
+        service.recover(
+            lease.lease_id,
+            "attempted caller clock override",
+            object(),
+            now=fixed_now + timedelta(days=365),
+        )
+    with pytest.raises(OperatorAuthorizationError, match="stale"):
+        service.recover(
+            lease.lease_id,
+            "trusted clock must reject stale authentication",
+            object(),
+        )
+
+    assert inspector.calls == 0
+    assert allocator.active_leases() == (lease,)
+
+
+def test_operator_recovery_rejects_naive_trusted_clock(tmp_path):
+    allocator, lease, _identity = quarantined_worker(tmp_path, pool_id="naive-clock")
+    service = service_for(
+        allocator,
+        StaticInspector(ProcessLiveness.ABSENT),
+        StaticAuthorizer(),
+        clock=lambda: datetime(2026, 11, 29),
+    )
+
+    with pytest.raises(ValueError, match="trusted clock"):
+        service.recover(lease.lease_id, "invalid host clock", object())
+
+    assert allocator.active_leases() == (lease,)
 
 def test_operator_recovery_requires_host_authorization_before_inspection(tmp_path):
     allocator, lease, _identity = quarantined_worker(tmp_path)
@@ -255,3 +305,195 @@ def test_concurrent_operator_recovery_appends_at_most_one_force_release(tmp_path
         if record["event_type"] == "LEASE_FORCE_RELEASED"
     ]
     assert len(events) == 1
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux live worker recovery E2E")
+def test_live_linux_worker_exit_is_verified_before_durable_operator_release(tmp_path):
+    from universal_platform.runtime.process_identity import capture_process_identity
+    from universal_platform.runtime.process_reconciliation import (
+        ProcessIdentityInspector,
+    )
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        identity = capture_process_identity(
+            process,
+            worker_id="live-linux-worker",
+            host_instance_id="live-linux-host",
+        )
+        allocator = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-linux-operator-recovery"
+        )
+        lease = allocator.allocate_worker(
+            "runtime",
+            (ResourceMetric("cpu.cores", 1, "cores"),),
+            host_instance_id=identity.host_instance_id,
+            worker_id=identity.worker_id,
+        )
+        lease = allocator.bind_process_identity(lease.lease_id, identity)
+        allocator.quarantine(lease.lease_id, "live worker exit awaits operator reconciliation")
+
+        inspector = ProcessIdentityInspector()
+        assert inspector.inspect(identity).status is ProcessLiveness.PRESENT
+        process.terminate()
+        process.wait(timeout=10)
+        evidence = inspector.inspect(identity)
+        assert evidence.status in {ProcessLiveness.ABSENT, ProcessLiveness.UNKNOWN}
+
+        result = service_for(
+            allocator, inspector, StaticAuthorizer()
+        ).recover(lease.lease_id, "verified live Linux worker process-group exit", object())
+
+        restarted = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-linux-operator-recovery"
+        )
+        if evidence.status is ProcessLiveness.ABSENT:
+            assert result.status is ProcessLiveness.ABSENT
+            assert result.action == "released"
+            assert result.audit_reference
+            assert allocator.active_leases() == ()
+            assert allocator.quarantined_leases() == ()
+            assert restarted.active_leases() == ()
+            assert restarted.quarantined_leases() == ()
+            assert any(
+                record["event_type"] == "LEASE_FORCE_RELEASED"
+                and record["record_hash"] == result.audit_reference
+                for record in restarted._journal.read_all()
+            )
+        else:
+            # Restricted procfs visibility is not proof of process absence.
+            # Recovery must retain the lease across restart rather than guess.
+            assert result.status is ProcessLiveness.UNKNOWN
+            assert result.action == "retained_quarantine"
+            assert result.audit_reference is None
+            assert allocator.active_leases() == (lease,)
+            assert [item[0].lease_id for item in allocator.quarantined_leases()] == [lease.lease_id]
+            assert restarted.active_leases() == (lease,)
+            assert [item[0].lease_id for item in restarted.quarantined_leases()] == [lease.lease_id]
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows live Job Object recovery E2E")
+def test_live_windows_worker_job_exit_is_verified_before_durable_operator_release(tmp_path):
+    from universal_platform.runtime.process_identity import capture_process_identity
+    from universal_platform.runtime.process_reconciliation import (
+        ProcessIdentityInspector,
+    )
+    from universal_platform.runtime.windows_job import WindowsJob
+
+    job = WindowsJob()
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000004,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        job.assign_suspended(process)
+        identity = capture_process_identity(
+            process,
+            worker_id="live-windows-worker",
+            host_instance_id="live-windows-host",
+            job_object_id=job.object_id,
+        )
+        allocator = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-windows-operator-recovery"
+        )
+        lease = allocator.allocate_worker(
+            "runtime",
+            (ResourceMetric("cpu.cores", 1, "cores"),),
+            host_instance_id=identity.host_instance_id,
+            worker_id=identity.worker_id,
+        )
+        lease = allocator.bind_process_identity(lease.lease_id, identity)
+        allocator.quarantine(lease.lease_id, "live worker Job Object exit awaits reconciliation")
+
+        inspector = ProcessIdentityInspector()
+        assert inspector.inspect(identity).status is ProcessLiveness.PRESENT
+        job.terminate()
+        process.wait(timeout=10)
+        assert inspector.inspect(identity).status is ProcessLiveness.ABSENT
+
+        result = service_for(
+            allocator, inspector, StaticAuthorizer()
+        ).recover(lease.lease_id, "verified live Windows Job Object exit", object())
+
+        assert result.status is ProcessLiveness.ABSENT
+        assert result.action == "released"
+        assert result.audit_reference
+        assert allocator.active_leases() == ()
+        assert allocator.quarantined_leases() == ()
+        restarted = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-windows-operator-recovery"
+        )
+        assert restarted.active_leases() == ()
+        assert restarted.quarantined_leases() == ()
+        assert any(
+            record["event_type"] == "LEASE_FORCE_RELEASED"
+            and record["record_hash"] == result.audit_reference
+            for record in restarted._journal.read_all()
+        )
+    finally:
+        if process.poll() is None:
+            job.terminate()
+            process.wait(timeout=10)
+        job.close()
+
+@pytest.mark.parametrize(
+    ("stale_proof", "expected_error"),
+    [
+        ("authentication", "authentication expired before durable commit"),
+        ("evidence", "liveness evidence became stale before durable commit"),
+    ],
+)
+def test_recovery_revalidates_time_sensitive_proof_after_journal_lock_wait(
+    tmp_path, monkeypatch, stale_proof, expected_error
+):
+    allocator, lease, _identity = quarantined_worker(
+        tmp_path, pool_id=f"commit-time-{stale_proof}"
+    )
+    authorizer = StaticAuthorizer()
+    inspector = StaticInspector(ProcessLiveness.ABSENT)
+    service = OperatorRecoveryService(
+        allocator,
+        inspector,
+        authorizer,
+        max_evidence_age=timedelta(
+            milliseconds=20 if stale_proof == "evidence" else 10_000
+        ),
+        max_authentication_age=timedelta(
+            milliseconds=20 if stale_proof == "authentication" else 10_000
+        ),
+    )
+    append_transaction = allocator._journal.append_transaction
+
+    def delayed_append(callback):
+        # Simulate waiting behind another process holding the durable journal lock.
+        time.sleep(0.05)
+        return append_transaction(callback)
+
+    monkeypatch.setattr(allocator._journal, "append_transaction", delayed_append)
+    with pytest.raises(ValueError, match=expected_error):
+        service.recover(
+            lease.lease_id,
+            "proof must still be fresh when durable release commits",
+            {"session": "opaque"},
+        )
+
+    monkeypatch.undo()
+    assert allocator.quarantined_leases()[0][0] == lease
+    assert allocator.active_leases() == (lease,)
+    assert not any(
+        record["event_type"] == "LEASE_FORCE_RELEASED"
+        for record in allocator._journal.read_all()
+    )

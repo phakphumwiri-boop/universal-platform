@@ -19,6 +19,16 @@ class FeatureHistoryMergeConflict:
     feature_id: str | None
     detail: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.category, str) or not self.category.strip():
+            raise InvalidModelError("merge conflict category must be non-empty")
+        if self.feature_id is not None and (
+            not isinstance(self.feature_id, str) or not self.feature_id.strip()
+        ):
+            raise InvalidModelError("merge conflict feature_id must be non-empty or None")
+        if not isinstance(self.detail, str) or not self.detail.strip():
+            raise InvalidModelError("merge conflict detail must be non-empty")
+
     def to_dict(self) -> dict[str, object]:
         return {
             "category": self.category,
@@ -31,6 +41,18 @@ class FeatureHistoryMergeConflict:
 class FeatureHistoryMergeResult:
     merged_history: FeatureHistory | None
     conflicts: tuple[FeatureHistoryMergeConflict, ...]
+
+    def __post_init__(self) -> None:
+        if self.merged_history is not None and not isinstance(self.merged_history, FeatureHistory):
+            raise InvalidModelError("merged_history must be a FeatureHistory or None")
+        if not isinstance(self.conflicts, tuple) or any(
+            not isinstance(item, FeatureHistoryMergeConflict) for item in self.conflicts
+        ):
+            raise InvalidModelError("merge conflicts must be an immutable tuple of conflict records")
+        if (self.merged_history is None) != bool(self.conflicts):
+            raise InvalidModelError(
+                "merge result must contain either a merged history or one or more conflicts"
+            )
 
     @property
     def successful(self) -> bool:

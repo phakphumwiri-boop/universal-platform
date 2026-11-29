@@ -18,7 +18,19 @@ Use explicit versioned contracts for new cross-service interfaces. Do not rename
 - Existing success payloads remain domain-specific. Do not wrap or rename them as part of correlation support.
 - Errors should expose a stable machine-readable `error.code` and user-safe `error.message` where the endpoint currently supports that shape. Laravel validation responses retain Laravel's established validation format until a versioned migration is designed.
 
-This contract is additive and does not change authentication, authorization, route paths, payload ownership, or persistence.
+## Shared error envelope for new integrations
+
+The additive JSON Schema `schemas/shared/error-envelope.schema.json` defines the baseline error shape:
+
+- Top-level `error` is required; its `code` and `message` are required.
+- `error.code` is a stable uppercase identifier matching `^[A-Z][A-Z0-9_]{1,63}$`. Clients branch on the code, never on message text.
+- `error.message` is user-safe and bounded to 512 characters. It must not expose credentials, stack traces or internal filesystem paths.
+- Optional `error.details` is an object containing only safe structured context.
+- Optional top-level `request_id` mirrors the effective correlation header for diagnostics.
+- Other top-level fields remain permitted for domain compatibility; unknown fields inside `error` are rejected by the schema.
+- Python callers may use `src/universal_platform/engineering/shared_api_errors.py` to construct a shape-checked envelope; its unit tests cover valid and rejected inputs.
+
+This schema applies to new shared integration responses only. It does **not** change existing Laravel validation payloads, rewrite current Python API errors, or require a new gateway. Adopt it only through a versioned endpoint/client change with contract tests.
 
 ## Conventions
 - JSON UTF-8; explicit nullability and timestamp/time-zone semantics.

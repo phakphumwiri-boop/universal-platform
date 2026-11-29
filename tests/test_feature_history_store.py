@@ -559,3 +559,30 @@ def test_store_merge_accepts_root_target_and_rejects_stale_expected_revision(tmp
         "body", "extra", "root-extra"
     }
     assert store.load(branch.branch_history_id).revision == 2
+
+
+@pytest.mark.parametrize(
+    ("column", "encoded"),
+    [
+        ("undo_stack_json", "[ 1 ]"),
+        ("redo_stack_json", "[  ]"),
+        ("undo_stack_json", "[1,1]"),
+    ],
+)
+def test_store_fails_closed_on_noncanonical_or_duplicate_navigation_state(
+    tmp_path, column, encoded
+):
+    path = tmp_path / "history.db"
+    store = SQLiteFeatureHistoryStore(path)
+    store.save(history("mesh-a"), expected_revision=0)
+    store.save(history("mesh-b"), expected_revision=1)
+
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            f"UPDATE feature_history_navigation SET {column} = ? WHERE history_id = ?",
+            (encoded, "document.part"),
+        )
+
+    reopened = SQLiteFeatureHistoryStore(path)
+    with pytest.raises(FeatureHistoryStoreIntegrityError, match="navigation"):
+        reopened.get_navigation_state("document.part")

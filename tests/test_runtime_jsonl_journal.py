@@ -68,6 +68,25 @@ def test_jsonl_hash_chain_journal_rejects_incomplete_tail_and_tampering(tmp_path
         journal.append({"event_type": "LEASE_RELEASED", "lease_id": "lease-1"})
 
 
+@pytest.mark.parametrize("mutate", ["duplicate-key", "noncanonical-whitespace"])
+def test_jsonl_hash_chain_journal_rejects_noncanonical_chained_json(tmp_path, mutate):
+    journal = JsonlHashChainJournal(tmp_path)
+    journal.append({"event_type": "LEASE_ACQUIRED", "lease_id": "lease-1"})
+    original = journal.path.read_bytes().rstrip(b"\n")
+    if mutate == "duplicate-key":
+        altered = original.replace(
+            b'{"event_type":',
+            b'{"event_type":"LEASE_ACQUIRED","event_type":',
+            1,
+        )
+    else:
+        altered = original.replace(b'","', b'", "', 1)
+    assert altered != original
+    journal.path.write_bytes(altered + b"\n")
+    with pytest.raises(ValueError, match="canonical JSON|duplicate JSON key"):
+        journal.verify()
+
+
 def test_jsonl_hash_chain_journal_serializes_multiple_instances(tmp_path):
     journals = tuple(
         JsonlHashChainJournal(tmp_path, filename="concurrent.jsonl")
@@ -158,3 +177,106 @@ def test_jsonl_hash_chain_journal_transaction_callback_failure_appends_nothing(t
     with pytest.raises(RuntimeError, match="abort"):
         journal.append_transaction(lambda _records: (_ for _ in ()).throw(RuntimeError("abort")))
     assert journal.verify()[0] == 0
+
+
+def test_jsonl_hash_chain_journal_rolls_back_partial_transaction_write(tmp_path, monkeypatch):
+    import os
+
+    journal = JsonlHashChainJournal(tmp_path)
+    original = journal.append({"event_type": "BEFORE"})
+    original_bytes = journal.path.read_bytes()
+    real_write = os.write
+    calls = 0
+
+    def fail_after_short_write(descriptor, data):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return real_write(descriptor, data[: max(1, len(data) // 2)])
+        raise OSError("simulated disk write failure")
+
+    monkeypatch.setattr(os, "write", fail_after_short_write)
+    with pytest.raises(OSError, match="simulated disk write failure"):
+        journal.append({"event_type": "AFTER", "payload": "x" * 2048})
+
+    monkeypatch.setattr(os, "write", real_write)
+    assert journal.path.read_bytes() == original_bytes
+    assert journal.verify() == (1, 0, original["record_hash"])
+
+
+def test_jsonl_hash_chain_journal_rolls_back_when_fsync_fails(tmp_path, monkeypatch):
+    import os
+
+    journal = JsonlHashChainJournal(tmp_path)
+    original = journal.append({"event_type": "BEFORE"})
+    original_bytes = journal.path.read_bytes()
+    real_fsync = os.fsync
+    calls = 0
+
+    def fail_once(descriptor):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("simulated fsync failure")
+        return real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fail_once)
+    with pytest.raises(OSError, match="simulated fsync failure"):
+        journal.append({"event_type": "AFTER"})
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    assert journal.path.read_bytes() == original_bytes
+    assert journal.verify() == (1, 0, original["record_hash"])
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"event_type":"legacy","event_type":"tampered"}\n',
+        b'{"outer":{"value":1,"value":2}}\n',
+    ],
+)
+def test_jsonl_hash_chain_journal_rejects_duplicate_keys_in_legacy_records(
+    tmp_path, payload
+):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(payload)
+    journal = JsonlHashChainJournal(tmp_path, allow_legacy_prefix=True)
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        journal.verify()
+
+
+@pytest.mark.parametrize(
+    "constant", [b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"]
+)
+def test_jsonl_hash_chain_journal_rejects_nonfinite_numbers_in_legacy_records(
+    tmp_path, constant
+):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(b'{"event_type":"legacy","value":' + constant + b"}\n")
+    journal = JsonlHashChainJournal(tmp_path, allow_legacy_prefix=True)
+    with pytest.raises(ValueError, match="invalid JSON"):
+        journal.verify()
+
+
+def test_jsonl_hash_chain_journal_transaction_snapshot_is_immutable(tmp_path):
+    journal = JsonlHashChainJournal(tmp_path)
+    journal.append({"event_type": "EXISTING", "nested": {"value": 1}, "items": [1, 2]})
+
+    def inspect(records):
+        assert records[0]["event_type"] == "EXISTING"
+        with pytest.raises(TypeError):
+            records[0]["event_type"] = "MUTATED"
+        with pytest.raises(TypeError):
+            records[0]["nested"]["value"] = 2
+        assert isinstance(records[0], dict)
+        assert isinstance(records[0]["items"], list)
+        with pytest.raises(TypeError):
+            records[0]["items"].append(3)
+        return ({"event_type": "APPENDED"},)
+
+    journal.append_transaction(inspect)
+    assert [record["event_type"] for record in journal.read_all()] == [
+        "EXISTING",
+        "APPENDED",
+    ]

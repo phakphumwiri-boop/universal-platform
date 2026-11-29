@@ -339,11 +339,9 @@ def test_output_schema_rejects_non_finite_numbers():
     assert result.error_code == "module.output_validation_failed"
 
 
-def test_output_schema_fails_closed_on_unsupported_keywords():
-    registry = ModuleRegistry()
-    registry.register(ModuleManifest(
-        module_id="org.example.calc", version="1.0.0", domain="calculation",
-        operations=(ModuleOperation(
+def test_output_schema_rejects_unsupported_keywords_at_registration():
+    with pytest.raises(InvalidModelError, match="unsupported schema keywords"):
+        ModuleOperation(
             "calculate.sum",
             output_schema={
                 "type": "object", "x-schema-version": "1.0",
@@ -351,16 +349,7 @@ def test_output_schema_fails_closed_on_unsupported_keywords():
                 "properties": {"label": {"type": "string", "pattern": "^ok$"}},
                 "additionalProperties": False,
             },
-        ),),
-        permissions=("engineering.calculate",), license_id="Apache-2.0",
-    ))
-    runtime = ModuleRuntime(registry)
-    runtime.register_handler("org.example.calc", "calculate.sum",
-                             lambda _: {"label": "ok"})
-    runtime.grant("org.example.calc", frozenset({"engineering.calculate"}))
-    result = runtime.invoke(request())
-    assert result.status == "ERROR"
-    assert result.error_code == "module.output_validation_failed"
+        )
 
 
 def test_output_schema_is_detached_and_immutable():
@@ -377,27 +366,16 @@ def test_output_schema_is_detached_and_immutable():
 
 
 
-def test_output_schema_fails_closed_on_malformed_nested_schema_rules():
-    registry = ModuleRegistry()
-    registry.register(ModuleManifest(
-        module_id="org.example.calc", version="1.0.0", domain="calculation",
-        operations=(ModuleOperation(
+def test_output_schema_rejects_malformed_nested_rules_at_registration():
+    with pytest.raises(InvalidModelError, match="invalid property schema"):
+        ModuleOperation(
             "calculate.sum",
             output_schema={
                 "type": "object", "x-schema-version": "1.0",
                 "properties": {"total": "number"},
                 "additionalProperties": False,
             },
-        ),),
-        permissions=("engineering.calculate",), license_id="Apache-2.0",
-    ))
-    runtime = ModuleRuntime(registry)
-    runtime.register_handler("org.example.calc", "calculate.sum",
-                             lambda _: {"total": 5})
-    runtime.grant("org.example.calc", frozenset({"engineering.calculate"}))
-    result = runtime.invoke(request())
-    assert result.status == "ERROR"
-    assert result.error_code == "module.output_validation_failed"
+        )
 
 
 from threading import Event, Thread

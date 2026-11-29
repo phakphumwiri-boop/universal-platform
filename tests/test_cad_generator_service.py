@@ -386,3 +386,15 @@ def test_cad_generator_service_merges_branch_into_root_history(tmp_path):
     assert merged.merge_provenance is not None
     assert merged.merge_provenance.source_history_id == branch.branch_history_id
     assert service.get_revision(branch.branch_history_id).revision == 1
+
+
+
+def test_cad_generator_result_rejects_untyped_public_values():
+    from universal_platform.engineering.cad_generator_service import (
+        CADGeneratorBooleanRun,
+    )
+
+    with pytest.raises(InvalidModelError, match="source_revision"):
+        CADGeneratorRun(None, None)
+    with pytest.raises(InvalidModelError, match="selection"):
+        CADGeneratorBooleanRun(None, None)

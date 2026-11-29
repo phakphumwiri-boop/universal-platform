@@ -432,26 +432,34 @@ def test_feature_history_branch_fork_and_merge_work_in_browser(workbench):
         feature=FeatureNode.create("branch-feature", FeatureKind.MESH),
         make_output=True,
     )
-    page.get_by_role("button", name="Refresh branches").click()
+    # The click handler performs multiple awaited requests. Wait for the
+    # branch-list request and the resulting option before selecting it; a
+    # browser click alone does not wait for an async event handler to finish.
+    with page.expect_response(
+        lambda response: response.url.endswith(
+            "/v1/histories/history.browser-e2e/branches"
+        ) and response.request.method == "GET" and response.status == 200
+    ):
+        page.get_by_role("button", name="Refresh branches").click()
+    page.locator(
+        '#branch-source option[value="history.browser-e2e.experiment"]'
+    ).wait_for(state="attached")
     page.get_by_label("Source branch to merge into this history").select_option(
         "history.browser-e2e.experiment"
     )
-    page.get_by_role("button", name="Merge selected branch").click()
     expected_merge_message = (
         "Merged history.browser-e2e.experiment into history.browser-e2e "
         "as immutable revision 2."
     )
-    page.wait_for_function(
-        """expected => {
-          const state = document.querySelector("#branch-state")?.textContent || "";
-          const status = document.querySelector("#status-message")?.textContent || "";
-          return state.includes(expected) ||
-            state.startsWith("Merge blocked by ") ||
-            (status.length > 0 && status !== "Branch list refreshed.");
-        }""",
-        arg=expected_merge_message,
-        timeout=10_000,
-    )
+    with page.expect_response(
+        lambda response: response.url.endswith(
+            "/v1/histories/history.browser-e2e/merge"
+        ) and response.request.method == "POST" and response.status == 201
+    ):
+        page.get_by_role("button", name="Merge selected branch").click()
+    page.locator("#branch-state").filter(
+        has_text=expected_merge_message
+    ).wait_for(timeout=10_000)
     actual_merge_message = page.locator("#branch-state").inner_text()
     assert expected_merge_message in actual_merge_message, (
         "Browser merge did not complete. "

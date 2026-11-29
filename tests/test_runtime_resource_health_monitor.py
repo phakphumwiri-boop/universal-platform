@@ -93,3 +93,32 @@ def test_monitor_supports_warning_and_critical_thresholds_for_same_metric():
     result = monitor.evaluate(snapshot)
     assert result.status is HealthStatus.SUSPECT
     assert [item.status for item in result.findings] == ["TRIGGERED", "PASS"]
+
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"metric_name": None, "unit": "%", "comparison": ThresholdComparison.GT, "threshold": 90}, "metric_name"),
+        ({"metric_name": "cpu", "unit": 1, "comparison": ThresholdComparison.GT, "threshold": 90}, "unit"),
+        ({"metric_name": "cpu", "unit": "%", "comparison": "GT", "threshold": 90}, "comparison"),
+        ({"metric_name": "cpu", "unit": "%", "comparison": ThresholdComparison.GT, "threshold": True}, "threshold"),
+        ({"metric_name": "cpu", "unit": "%", "comparison": ThresholdComparison.GT, "threshold": float("nan")}, "threshold"),
+        ({"metric_name": "cpu", "unit": "%", "comparison": ThresholdComparison.GT, "threshold": 90, "severity": "critical"}, "severity"),
+    ],
+)
+def test_health_rule_rejects_malformed_configuration_with_value_error(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        ResourceHealthRule(**kwargs)
+
+
+
+def test_monitor_rejects_invalid_registry_and_snapshot_types():
+    with pytest.raises(TypeError, match="registry"):
+        ResourceHealthMonitor(None, (ResourceHealthRule("cpu", "%", ThresholdComparison.GT, 90),))
+
+    monitor = ResourceHealthMonitor(make_registry(), (
+        ResourceHealthRule("cpu", "%", ThresholdComparison.GT, 90),
+    ))
+    with pytest.raises(TypeError, match="snapshot"):
+        monitor.evaluate(None)
