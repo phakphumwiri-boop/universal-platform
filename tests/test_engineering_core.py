@@ -99,3 +99,42 @@ def test_linear_simulation_emits_limitations_and_evidence():
     assert result.status is EvidenceStatus.PASS
     assert evidence.kind is EvidenceKind.SIMULATION
     assert "not finite-element analysis" in result.limitations[0]
+
+
+@pytest.mark.parametrize(
+    "coordinates",
+    [
+        (True, 0, 0),
+        ("1", 0, 0),
+        (10**400, 0, 0),
+        (float("nan"), 0, 0),
+        (float("inf"), 0, 0),
+    ],
+)
+def test_vector_rejects_non_numeric_nonfinite_and_unrepresentable_values(coordinates):
+    with pytest.raises(InvalidModelError):
+        Vec3(*coordinates)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Box(True, 1, 1),
+        lambda: Box(10**400, 1, 1),
+        lambda: Cylinder(False, 1),
+        lambda: Cylinder(1, float("inf")),
+    ],
+)
+def test_analytic_primitives_reject_invalid_numeric_dimensions(factory):
+    with pytest.raises(InvalidModelError):
+        factory()
+
+
+def test_analytic_primitives_normalize_integer_inputs_to_finite_floats():
+    vector = Vec3(1, 2, 3)
+    box = Box(2, 3, 4)
+    cylinder = Cylinder(1, 2)
+
+    assert (vector.x, vector.y, vector.z) == (1.0, 2.0, 3.0)
+    assert all(isinstance(value, float) for value in (box.length, box.width, box.height))
+    assert all(isinstance(value, float) for value in (cylinder.radius, cylinder.height))
