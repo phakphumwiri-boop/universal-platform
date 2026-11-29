@@ -10,6 +10,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
+from types import MappingProxyType
 from uuid import uuid4
 
 
@@ -116,7 +117,8 @@ class JsonlHashChainJournal:
                 sequence, previous_hash, _legacy_count, records = self._verify_bytes(
                     current, include_records=True
                 )
-                proposed = tuple(build_records(tuple(dict(item) for item in records)))
+                verified_snapshot = tuple(MappingProxyType(dict(item)) for item in records)
+                proposed = tuple(build_records(verified_snapshot))
                 payloads: list[bytes] = []
                 envelopes: list[dict[str, object]] = []
                 for record in proposed:
