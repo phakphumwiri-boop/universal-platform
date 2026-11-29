@@ -57,6 +57,8 @@ def _provenance(**overrides) -> FeatureHistoryMergeProvenance:
         {"parent_sha256": "not-a-digest"},
         {"content_sha256": "F" * 64},
         {"created_at": ""},
+        {"created_at": "not-a-timestamp"},
+        {"created_at": "2026-11-29T00:00:00"},
         {"history": object()},
         {"history": _history("part.other")},
         {"operation": "execute"},
@@ -102,6 +104,8 @@ def test_merge_provenance_rejects_malformed_public_metadata(overrides):
         {"fork_revision": False},
         {"fork_sha256": "bad"},
         {"created_at": ""},
+        {"created_at": "not-a-timestamp"},
+        {"created_at": "2026-11-29T00:00:00"},
     ],
 )
 def test_branch_rejects_malformed_public_metadata(overrides):

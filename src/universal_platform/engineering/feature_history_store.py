@@ -86,6 +86,12 @@ def _require_history_id(value: object, label: str) -> None:
 def _require_timestamp(value: object, label: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise InvalidModelError(f"{label} must be a non-empty timestamp")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise InvalidModelError(f"{label} must be a valid ISO 8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise InvalidModelError(f"{label} must include a timezone")
 
 
 @dataclass(frozen=True, slots=True)
