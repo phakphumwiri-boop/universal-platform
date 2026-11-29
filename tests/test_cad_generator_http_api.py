@@ -1444,3 +1444,36 @@ def test_http_api_fails_closed_when_completion_audit_cannot_be_recorded(api, mon
     assert audit.verify()
     assert audit.count() == 1
 
+def test_http_api_fails_closed_when_request_audit_cannot_be_started(api, monkeypatch):
+    base, audit, _ = api
+
+    def fail_start(**kwargs):
+        raise OSError("simulated audit storage unavailable")
+
+    monkeypatch.setattr(audit, "append", fail_start)
+    supplied = "audit-start-123"
+    request = Request(
+        base + "/health",
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 503
+    assert response.headers["X-Request-ID"] == supplied
+    assert payload == {
+        "error": {
+            "code": "AUDIT_UNAVAILABLE",
+            "message": "Audit storage is unavailable",
+        },
+        "request_id": supplied,
+    }
+    assert audit.count() == 0
+    assert audit.verify()
+
