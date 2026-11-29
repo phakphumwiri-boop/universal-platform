@@ -331,7 +331,8 @@ class JsonlHashChainJournal:
                 envelope = json.loads(
                     raw.decode("utf-8"),
                     object_pairs_hook=_reject_duplicate_json_keys,
-                    parse_constant=_reject_nonstandard_json_constant,\n                    parse_float=_parse_finite_json_float,
+                    parse_constant=_reject_nonstandard_json_constant,
+                    parse_float=_parse_finite_json_float,
                 )
             except _DuplicateJsonKeyError:
                 raise

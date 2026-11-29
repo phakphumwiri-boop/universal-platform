@@ -246,7 +246,9 @@ def test_jsonl_hash_chain_journal_rejects_duplicate_keys_in_legacy_records(
         journal.verify()
 
 
-@pytest.mark.parametrize(\n    "constant", [b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"]\n)
+@pytest.mark.parametrize(
+    "constant", [b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"]
+)
 def test_jsonl_hash_chain_journal_rejects_nonfinite_numbers_in_legacy_records(
     tmp_path, constant
 ):
