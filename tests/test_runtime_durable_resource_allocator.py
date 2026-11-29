@@ -258,7 +258,7 @@ def test_durable_state_checkpoint_preserves_active_and_quarantined_leases(tmp_pa
         worker_id="worker-checkpoint",
     )
     identity = worker_identity(worker_id="worker-checkpoint", host_instance_id="host-checkpoint")
-    allocator.bind_process_identity(worker.lease_id, identity)
+    worker = allocator.bind_process_identity(worker.lease_id, identity)
     allocator.quarantine(worker.lease_id, "termination evidence unavailable")
 
     checkpoint = allocator.checkpoint()
