@@ -300,6 +300,11 @@ class JsonlHashChainJournal:
                 continue
             if present != self._CHAIN_FIELDS:
                 raise ValueError("journal chain metadata is incomplete")
+            # Chained records must use the exact canonical byte representation
+            # emitted by append(). json.loads alone accepts duplicate object
+            # keys and non-canonical whitespace, which can hide altered input.
+            if self._canonical_json(envelope) != raw:
+                raise ValueError("journal record is not canonical JSON")
             chain_started = True
             claimed_hash = envelope.pop("record_hash")
             claimed_sequence = envelope.get("sequence")
