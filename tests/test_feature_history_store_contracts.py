@@ -56,6 +56,7 @@ def _provenance(**overrides) -> FeatureHistoryMergeProvenance:
         {"history": object()},
         {"history": _history("part.other")},
         {"operation": "execute"},
+        {"operation": []},
     ],
 )
 def test_revision_rejects_malformed_public_metadata(overrides):
@@ -65,7 +66,7 @@ def test_revision_rejects_malformed_public_metadata(overrides):
 
 def test_revision_enforces_operation_specific_provenance():
     with pytest.raises(InvalidModelError, match="merge provenance"):
-        _revision(operation="merge", source_revision=1)
+        _revision(revision=2, operation="merge", source_revision=1)
     with pytest.raises(InvalidModelError, match="non-merge"):
         _revision(merge_provenance=_provenance())
 

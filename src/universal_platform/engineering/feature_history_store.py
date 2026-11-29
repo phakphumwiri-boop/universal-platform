@@ -109,7 +109,7 @@ class FeatureHistoryRevision:
         _require_timestamp(self.created_at, "created_at")
         if not isinstance(self.history, FeatureHistory) or self.history.history_id != self.history_id:
             raise InvalidModelError("revision history must match its history_id")
-        if self.operation not in {"legacy", "create", "edit", "undo", "redo", "merge"}:
+        if not isinstance(self.operation, str) or self.operation not in {"legacy", "create", "edit", "undo", "redo", "merge"}:
             raise InvalidModelError("revision operation is unsupported")
         for label, value in (
             ("source_revision", self.source_revision),
