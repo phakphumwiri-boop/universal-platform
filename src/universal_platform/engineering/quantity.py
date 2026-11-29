@@ -20,6 +20,18 @@ TIME: Dimension = (0, 0, 1, 0, 0)
 CURRENT: Dimension = (0, 0, 0, 1, 0)
 TEMPERATURE: Dimension = (0, 0, 0, 0, 1)
 
+def _finite_numeric(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise EngineeringError(f"{label} must be numeric")
+    try:
+        result = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise EngineeringError(f"{label} must be finite and representable") from exc
+    if not isfinite(result):
+        raise EngineeringError(f"{label} must be finite")
+    return result
+
+
 _UNITS: dict[str, tuple[float, Dimension]] = {
     "1": (1.0, DIMENSIONLESS), "m": (1.0, LENGTH), "mm": (1e-3, LENGTH),
     "cm": (1e-2, LENGTH), "km": (1e3, LENGTH), "in": (0.0254, LENGTH),
@@ -46,11 +58,9 @@ class Quantity:
     SCHEMA_VERSION: ClassVar[str] = "1.0"
 
     def __post_init__(self) -> None:
-        if isinstance(self.si_value, bool) or not isinstance(self.si_value, (int, float)):
-            raise EngineeringError("Quantity value must be numeric")
-        if not isfinite(float(self.si_value)):
-            raise EngineeringError("Quantity value must be finite")
-        object.__setattr__(self, "si_value", float(self.si_value))
+        object.__setattr__(
+            self, "si_value", _finite_numeric(self.si_value, "Quantity value")
+        )
         if not isinstance(self.dimension, tuple) or len(self.dimension) != 5 or any(
             isinstance(x, bool) or not isinstance(x, int) for x in self.dimension
         ):
@@ -60,12 +70,15 @@ class Quantity:
 
     @classmethod
     def of(cls, value: float, unit: str) -> Quantity:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise EngineeringError("Quantity input must be numeric")
+        numeric_value = _finite_numeric(value, "Quantity input")
         if not isinstance(unit, str) or unit not in _UNITS:
             raise EngineeringError(f"Unsupported unit: {unit}")
         factor, dimension = _UNITS[unit]
-        return cls(float(value) * factor, dimension, unit)
+        try:
+            converted = numeric_value * factor
+        except OverflowError as exc:
+            raise EngineeringError("Quantity conversion is outside the finite range") from exc
+        return cls(converted, dimension, unit)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a deterministic v1.0 SI-value snapshot with source-unit lineage."""
@@ -121,7 +134,8 @@ class Quantity:
         if isinstance(other, Quantity):
             dim = tuple(a + b for a, b in zip(self.dimension, other.dimension))
             return Quantity(self.si_value * other.si_value, dim, "1")
-        return Quantity(self.si_value * float(other), self.dimension, self.source_unit)
+        scalar = _finite_numeric(other, "Quantity multiplier")
+        return Quantity(self.si_value * scalar, self.dimension, self.source_unit)
 
     def __rmul__(self, other: float) -> Quantity:
         return self * other
@@ -132,6 +146,7 @@ class Quantity:
                 raise ZeroDivisionError("Quantity division by zero")
             dim = tuple(a - b for a, b in zip(self.dimension, other.dimension))
             return Quantity(self.si_value / other.si_value, dim, "1")
-        if float(other) == 0:
+        scalar = _finite_numeric(other, "Quantity divisor")
+        if scalar == 0:
             raise ZeroDivisionError("Quantity division by zero")
-        return Quantity(self.si_value / float(other), self.dimension, self.source_unit)
+        return Quantity(self.si_value / scalar, self.dimension, self.source_unit)
