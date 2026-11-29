@@ -15,6 +15,7 @@ from universal_platform.engineering.constraints import (
 )
 from universal_platform.engineering.errors import (
     DimensionMismatchError,
+    EngineeringError,
     InvalidModelError,
     SolverError,
 )
@@ -138,3 +139,26 @@ def test_analytic_primitives_normalize_integer_inputs_to_finite_floats():
     assert (vector.x, vector.y, vector.z) == (1.0, 2.0, 3.0)
     assert all(isinstance(value, float) for value in (box.length, box.width, box.height))
     assert all(isinstance(value, float) for value in (cylinder.radius, cylinder.height))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [True, "2", 10**400, float("nan"), float("inf"), float("-inf")],
+)
+def test_quantity_rejects_non_numeric_nonfinite_and_unrepresentable_values(value):
+    with pytest.raises(EngineeringError):
+        Quantity.of(value, "m")
+
+
+@pytest.mark.parametrize("scalar", [True, "2", float("nan"), float("inf")])
+def test_quantity_scalar_arithmetic_rejects_ambiguous_or_nonfinite_values(scalar):
+    quantity = Quantity.of(2, "m")
+    with pytest.raises(EngineeringError):
+        quantity * scalar
+    with pytest.raises(EngineeringError):
+        quantity / scalar
+
+
+def test_quantity_rejects_unrepresentable_direct_snapshot_value():
+    with pytest.raises(EngineeringError):
+        Quantity(10**400, (1, 0, 0, 0, 0), "m")
