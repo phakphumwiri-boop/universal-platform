@@ -108,7 +108,7 @@ class Quantity:
         source_unit = value["source_unit"]
         if not isinstance(source_unit, str) or source_unit not in _UNITS:
             raise EngineeringError(f"Unsupported unit: {source_unit}")
-        return cls(float(raw_value), tuple(raw_dimension), source_unit)
+        return cls(raw_value, tuple(raw_dimension), source_unit)
 
     def in_unit(self, unit: str) -> float:
         if not isinstance(unit, str) or unit not in _UNITS:
