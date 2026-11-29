@@ -1,10 +1,9 @@
 name: Repository Quality and Dependency Security
 
 on:
+  # Run quality/security checks on every branch push so implementation branches
+  # receive feedback before opening a pull request.
   push:
-    branches:
-      - main
-      - "docs/phase-0-complete-requirements"
   pull_request:
     branches:
       - main
