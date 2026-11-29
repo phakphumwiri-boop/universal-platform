@@ -122,7 +122,7 @@ def _validate_schema_definition(schema: Mapping[str, Any], path: str) -> None:
                 if keyword in node and (
                     isinstance(node[keyword], bool)
                     or not isinstance(node[keyword], (int, float))
-                    or not isfinite(float(node[keyword]))
+                    or (isinstance(node[keyword], float) and not isfinite(node[keyword]))
                 ):
                     raise InvalidModelError(f"{node_path}.{keyword} must be a finite number")
         for low, high in (
