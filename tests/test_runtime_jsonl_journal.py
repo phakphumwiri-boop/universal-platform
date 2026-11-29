@@ -261,7 +261,7 @@ def test_jsonl_hash_chain_journal_rejects_nonfinite_numbers_in_legacy_records(
 
 def test_jsonl_hash_chain_journal_transaction_snapshot_is_immutable(tmp_path):
     journal = JsonlHashChainJournal(tmp_path)
-    journal.append({"event_type": "EXISTING", "nested": {"value": 1}})
+    journal.append({"event_type": "EXISTING", "nested": {"value": 1}, "items": [1, 2]})
 
     def inspect(records):
         assert records[0]["event_type"] == "EXISTING"
@@ -269,6 +269,10 @@ def test_jsonl_hash_chain_journal_transaction_snapshot_is_immutable(tmp_path):
             records[0]["event_type"] = "MUTATED"
         with pytest.raises(TypeError):
             records[0]["nested"]["value"] = 2
+        assert isinstance(records[0], dict)
+        assert isinstance(records[0]["items"], list)
+        with pytest.raises(TypeError):
+            records[0]["items"].append(3)
         return ({"event_type": "APPENDED"},)
 
     journal.append_transaction(inspect)
