@@ -1370,3 +1370,41 @@ def test_control_center_browser_e2e_creates_lists_and_updates_workspaces(workspa
         finally:
             browser.close()
     assert audit.verify()
+
+def test_malformed_request_id_is_replaced_on_unauthorized_error_and_audit(api):
+    base, audit, _ = api
+    request = Request(
+        base + "/v1/modules",
+        headers={
+            "Origin": base,
+            "X-Request-ID": "bad id with spaces",
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    effective_id = response.headers["X-Request-ID"]
+    assert response.code == 401
+    assert effective_id != "bad id with spaces"
+    assert str(UUID(effective_id)) == effective_id
+    assert payload["request_id"] == effective_id
+    assert payload["error"]["code"] == "UNAUTHORIZED"
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    assert [event["event"] for event in events] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert all(event["request_id"] == effective_id for event in events)
+    assert events[-1]["status"] == 401
+    assert events[-1]["outcome"] == "UNAUTHORIZED"
+
