@@ -7,8 +7,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite, pi
+from typing import Any
 
 from .errors import InvalidModelError
+
+
+def _finite_number(value: Any, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InvalidModelError(f"{label} must be a finite number")
+    try:
+        number = float(value)
+    except (OverflowError, ValueError) as exc:
+        raise InvalidModelError(f"{label} must be a finite number") from exc
+    if not isfinite(number):
+        raise InvalidModelError(f"{label} must be a finite number")
+    return number
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,8 +31,9 @@ class Vec3:
     z: float
 
     def __post_init__(self):
-        if not all(isfinite(v) for v in (self.x, self.y, self.z)):
-            raise InvalidModelError("Vector coordinates must be finite")
+        object.__setattr__(self, "x", _finite_number(self.x, "Vector x coordinate"))
+        object.__setattr__(self, "y", _finite_number(self.y, "Vector y coordinate"))
+        object.__setattr__(self, "z", _finite_number(self.z, "Vector z coordinate"))
 
 @dataclass(frozen=True, slots=True)
 class BoundingBox:
@@ -45,8 +59,11 @@ class Box:
     height: float
 
     def __post_init__(self):
-        if not all(isfinite(v) and v > 0 for v in (self.length, self.width, self.height)):
-            raise InvalidModelError("Box dimensions must be finite and positive")
+        for name in ("length", "width", "height"):
+            value = _finite_number(getattr(self, name), f"Box {name}")
+            if value <= 0:
+                raise InvalidModelError("Box dimensions must be finite and positive")
+            object.__setattr__(self, name, value)
 
     @property
     def volume(self) -> float:
@@ -62,8 +79,11 @@ class Cylinder:
     height: float
 
     def __post_init__(self):
-        if not all(isfinite(v) and v > 0 for v in (self.radius, self.height)):
-            raise InvalidModelError("Cylinder radius and height must be finite and positive")
+        for name in ("radius", "height"):
+            value = _finite_number(getattr(self, name), f"Cylinder {name}")
+            if value <= 0:
+                raise InvalidModelError("Cylinder radius and height must be finite and positive")
+            object.__setattr__(self, name, value)
 
     @property
     def volume(self) -> float:
