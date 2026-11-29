@@ -1408,3 +1408,39 @@ def test_malformed_request_id_is_replaced_on_unauthorized_error_and_audit(api):
     assert events[-1]["status"] == 401
     assert events[-1]["outcome"] == "UNAUTHORIZED"
 
+def test_http_api_fails_closed_when_completion_audit_cannot_be_recorded(api, monkeypatch):
+    base, audit, _ = api
+    original_append = audit.append
+
+    def fail_completion(**kwargs):
+        if kwargs.get("event") == "REQUEST_COMPLETED":
+            raise OSError("simulated audit storage failure")
+        return original_append(**kwargs)
+
+    monkeypatch.setattr(audit, "append", fail_completion)
+    supplied = "audit-failure-123"
+    request = Request(
+        base + "/health",
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 503
+    assert response.headers["X-Request-ID"] == supplied
+    assert payload == {
+        "error": {
+            "code": "AUDIT_UNAVAILABLE",
+            "message": "Audit completion could not be recorded",
+        },
+        "request_id": supplied,
+    }
+    assert audit.verify()
+    assert audit.count() == 1
+
