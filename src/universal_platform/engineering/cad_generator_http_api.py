@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
