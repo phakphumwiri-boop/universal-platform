@@ -17,7 +17,7 @@ up-geometry = "universal_platform.engineering.geometry_batch:main"
 up-cad-generator = "universal_platform.engineering.cad_generator_server:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "jsonschema>=4.23,<5"]
 quality = ["ruff>=0.11,<1", "pip-audit>=2.8,<3"]
 browser = ["playwright>=1.55"]
 
