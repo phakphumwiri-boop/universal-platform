@@ -465,3 +465,38 @@ def test_startup_reconciliation_rejects_mismatched_inspector_evidence_as_unknown
     assert outcome.status is ProcessLiveness.UNKNOWN
     assert outcome.action == "quarantined"
     assert len(restarted.quarantined_leases()) == 1
+
+
+def test_allocator_checkpoint_persists_snapshot_and_fails_closed_when_missing(tmp_path):
+    allocator = DurableResourceAllocator(tmp_path, capacity(), pool_id="persisted-snapshot")
+    lease = allocator.allocate(
+        "worker-snapshot",
+        (ResourceMetric("cpu.cores", 1, "cores"),),
+        ttl_seconds=None,
+    )
+    checkpoint = allocator.checkpoint()
+
+    snapshot_path = tmp_path / checkpoint["snapshot_filename"]
+    assert snapshot_path.is_file()
+    assert checkpoint["capacity_fingerprint"] == allocator._capacity_fingerprint
+    assert checkpoint["active_leases"][0]["lease_id"] == lease.lease_id
+    assert allocator.verify()[0] >= 3
+
+    snapshot_path.unlink()
+    with pytest.raises(ValueError, match="persisted checkpoint snapshot is invalid"):
+        DurableResourceAllocator(tmp_path, capacity(), pool_id="persisted-snapshot")
+
+
+def test_allocator_checkpoint_persisted_snapshot_rejects_tampering(tmp_path):
+    allocator = DurableResourceAllocator(tmp_path, capacity(), pool_id="tampered-snapshot")
+    allocator.allocate(
+        "worker-snapshot",
+        (ResourceMetric("cpu.cores", 1, "cores"),),
+        ttl_seconds=None,
+    )
+    checkpoint = allocator.checkpoint()
+    snapshot_path = tmp_path / checkpoint["snapshot_filename"]
+    snapshot_path.write_text('{"snapshot":{},"snapshot_sha256":"bad"}\\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="persisted checkpoint snapshot is invalid"):
+        DurableResourceAllocator(tmp_path, capacity(), pool_id="tampered-snapshot")
