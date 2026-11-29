@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import stat
 from collections.abc import Iterator, Mapping
@@ -30,6 +31,14 @@ def _reject_duplicate_json_keys(pairs):
 def _reject_nonstandard_json_constant(value: str):
     """Reject NaN and infinities, which are not valid RFC 8259 JSON values."""
     raise ValueError(f"journal record contains non-standard JSON constant: {value}")
+
+
+def _parse_finite_json_float(value: str) -> float:
+    """Reject syntactically valid JSON numbers that overflow to infinity."""
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"journal record contains a non-finite JSON number: {value}")
+    return parsed
 
 
 class JsonlHashChainJournal:
@@ -322,7 +331,7 @@ class JsonlHashChainJournal:
                 envelope = json.loads(
                     raw.decode("utf-8"),
                     object_pairs_hook=_reject_duplicate_json_keys,
-                    parse_constant=_reject_nonstandard_json_constant,
+                    parse_constant=_reject_nonstandard_json_constant,\n                    parse_float=_parse_finite_json_float,
                 )
             except _DuplicateJsonKeyError:
                 raise

@@ -246,8 +246,8 @@ def test_jsonl_hash_chain_journal_rejects_duplicate_keys_in_legacy_records(
         journal.verify()
 
 
-@pytest.mark.parametrize("constant", [b"NaN", b"Infinity", b"-Infinity"])
-def test_jsonl_hash_chain_journal_rejects_nonstandard_constants_in_legacy_records(
+@pytest.mark.parametrize(\n    "constant", [b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"]\n)
+def test_jsonl_hash_chain_journal_rejects_nonfinite_numbers_in_legacy_records(
     tmp_path, constant
 ):
     path = tmp_path / "events.jsonl"
