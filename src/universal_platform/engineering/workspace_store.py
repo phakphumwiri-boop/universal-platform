@@ -235,7 +235,7 @@ class SQLiteWorkspaceStore:
                 name=row["name"],
                 description=row["description"],
                 metadata=metadata,
-                revision=int(row["revision"]),
+                revision=row["revision"],
                 created_at=row["created_at"],
                 updated_at=row["updated_at"],
             )

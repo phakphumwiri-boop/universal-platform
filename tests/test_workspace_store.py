@@ -239,6 +239,7 @@ def test_workspace_record_rejects_invalid_fields_and_defensively_copies_metadata
         ("name", ""),
         ("description", "x" * 2001),
         ("revision", 0),
+        ("revision", 1.5),
         ("created_at", "not-a-timestamp"),
         ("updated_at", "2026-01-01T00:00:00"),
     ],
