@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -385,3 +386,52 @@ def test_live_windows_worker_job_exit_is_verified_before_durable_operator_releas
             job.terminate()
             process.wait(timeout=10)
         job.close()
+
+@pytest.mark.parametrize(
+    ("stale_proof", "expected_error"),
+    [
+        ("authentication", "authentication expired before durable commit"),
+        ("evidence", "liveness evidence became stale before durable commit"),
+    ],
+)
+def test_recovery_revalidates_time_sensitive_proof_after_journal_lock_wait(
+    tmp_path, monkeypatch, stale_proof, expected_error
+):
+    allocator, lease, _identity = quarantined_worker(
+        tmp_path, pool_id=f"commit-time-{stale_proof}"
+    )
+    authorizer = StaticAuthorizer()
+    inspector = StaticInspector(ProcessLiveness.ABSENT)
+    service = OperatorRecoveryService(
+        allocator,
+        inspector,
+        authorizer,
+        max_evidence_age=timedelta(
+            milliseconds=20 if stale_proof == "evidence" else 10_000
+        ),
+        max_authentication_age=timedelta(
+            milliseconds=20 if stale_proof == "authentication" else 10_000
+        ),
+    )
+    append_transaction = allocator._journal.append_transaction
+
+    def delayed_append(callback):
+        # Simulate waiting behind another process holding the durable journal lock.
+        time.sleep(0.05)
+        return append_transaction(callback)
+
+    monkeypatch.setattr(allocator._journal, "append_transaction", delayed_append)
+    with pytest.raises(ValueError, match=expected_error):
+        service.recover(
+            lease.lease_id,
+            "proof must still be fresh when durable release commits",
+            {"session": "opaque"},
+        )
+
+    monkeypatch.undo()
+    assert allocator.quarantined_leases()[0][0] == lease
+    assert allocator.active_leases() == (lease,)
+    assert not any(
+        record["event_type"] == "LEASE_FORCE_RELEASED"
+        for record in allocator._journal.read_all()
+    )
