@@ -110,3 +110,15 @@ def test_monitor_supports_warning_and_critical_thresholds_for_same_metric():
 def test_health_rule_rejects_malformed_configuration_with_value_error(kwargs, message):
     with pytest.raises(ValueError, match=message):
         ResourceHealthRule(**kwargs)
+
+
+
+def test_monitor_rejects_invalid_registry_and_snapshot_types():
+    with pytest.raises(TypeError, match="registry"):
+        ResourceHealthMonitor(None, (ResourceHealthRule("cpu", "%", ThresholdComparison.GT, 90),))
+
+    monitor = ResourceHealthMonitor(make_registry(), (
+        ResourceHealthRule("cpu", "%", ThresholdComparison.GT, 90),
+    ))
+    with pytest.raises(TypeError, match="snapshot"):
+        monitor.evaluate(None)
