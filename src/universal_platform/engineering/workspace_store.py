@@ -48,7 +48,13 @@ class WorkspaceRecord:
 
     def __post_init__(self) -> None:
         try:
-            if not isinstance(self.workspace_id, str) or str(UUID(self.workspace_id)) != self.workspace_id:
+            if not isinstance(self.workspace_id, str):
+                raise ValueError("workspace_id must be a canonical UUID")
+            try:
+                canonical_workspace_id = str(UUID(self.workspace_id))
+            except (ValueError, AttributeError) as exc:
+                raise ValueError("workspace_id must be a canonical UUID") from exc
+            if canonical_workspace_id != self.workspace_id:
                 raise ValueError("workspace_id must be a canonical UUID")
             _validate_text(self.name, "name", _MAX_NAME_LENGTH, required=True)
             _validate_text(self.description, "description", _MAX_DESCRIPTION_LENGTH, required=False)

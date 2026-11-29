@@ -233,6 +233,7 @@ def test_workspace_store_rejects_corrupt_persisted_record_fields(
     allowed = {"name", "description", "revision", "created_at", "updated_at"}
     assert column in allowed
     with sqlite3.connect(database) as connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
         connection.execute(
             f"UPDATE workspaces SET {column} = ? WHERE workspace_id = ?",
             (value, created.workspace_id),
