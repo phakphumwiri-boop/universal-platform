@@ -70,6 +70,8 @@ class ResourceHealthMonitor:
     """Evaluates registered metric thresholds and moves ACTIVE resources to SUSPECT."""
 
     def __init__(self, registry: ResourceRegistry, rules: tuple[ResourceHealthRule, ...]) -> None:
+        if not isinstance(registry, ResourceRegistry):
+            raise TypeError("registry must be a ResourceRegistry")
         if not isinstance(rules, tuple) or not rules:
             raise ValueError("rules must be a non-empty immutable tuple")
         if any(not isinstance(rule, ResourceHealthRule) for rule in rules):
@@ -81,6 +83,8 @@ class ResourceHealthMonitor:
         self._rules = rules
 
     def evaluate(self, snapshot: ResourceSnapshot) -> ResourceHealthAssessment:
+        if not isinstance(snapshot, ResourceSnapshot):
+            raise TypeError("snapshot must be a ResourceSnapshot")
         record = self._registry.get(snapshot.resource_id)
         latest = self._registry.latest_resource_snapshot(snapshot.resource_id)
         if latest.sequence != snapshot.sequence:
