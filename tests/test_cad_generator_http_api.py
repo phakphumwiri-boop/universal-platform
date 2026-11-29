@@ -1259,6 +1259,32 @@ def test_workspace_http_api_paginates_without_hiding_older_records(workspace_api
     assert audit.verify()
 
 
+def test_workspace_http_api_has_more_is_false_on_exact_page_boundary(workspace_api):
+    base, audit, _store = workspace_api
+    for index in range(4):
+        status, _created = send(
+            base, "/v1/workspaces", method="POST",
+            body={"name": f"Exact page workspace {index}"},
+        )
+        assert status == 201
+
+    status, first = send(base, "/v1/workspaces?limit=2&offset=0")
+    assert status == 200
+    assert first["count"] == 2
+    assert first["has_more"] is True
+
+    status, second = send(base, "/v1/workspaces?limit=2&offset=2")
+    assert status == 200
+    assert second["count"] == 2
+    assert second["has_more"] is False
+
+    status, empty = send(base, "/v1/workspaces?limit=2&offset=4")
+    assert status == 200
+    assert empty["count"] == 0
+    assert empty["has_more"] is False
+    assert audit.verify()
+
+
 def test_workspace_http_api_requires_authentication_and_reports_verified_status(workspace_api):
     base, audit, _store = workspace_api
     status, unauthorized = send(base, "/v1/workspaces", token=None)
