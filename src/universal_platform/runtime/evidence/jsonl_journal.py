@@ -27,6 +27,11 @@ def _reject_duplicate_json_keys(pairs):
     return result
 
 
+def _reject_nonstandard_json_constant(value: str):
+    """Reject NaN and infinities, which are not valid RFC 8259 JSON values."""
+    raise ValueError(f"journal record contains non-standard JSON constant: {value}")
+
+
 class JsonlHashChainJournal:
     """Durable append-only JSONL journal for versioned event dictionaries.
 
@@ -317,10 +322,11 @@ class JsonlHashChainJournal:
                 envelope = json.loads(
                     raw.decode("utf-8"),
                     object_pairs_hook=_reject_duplicate_json_keys,
+                    parse_constant=_reject_nonstandard_json_constant,
                 )
             except _DuplicateJsonKeyError:
                 raise
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 raise ValueError("journal contains invalid JSON") from exc
             if not isinstance(envelope, dict):
                 raise ValueError("journal record must be a JSON object")  # noqa: TRY004
