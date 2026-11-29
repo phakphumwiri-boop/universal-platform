@@ -119,6 +119,8 @@ class Quantity:
         return self.si_value / factor
 
     def _same(self, other: Quantity) -> None:
+        if not isinstance(other, Quantity):
+            raise EngineeringError("Quantity operation requires another Quantity")
         if self.dimension != other.dimension:
             raise DimensionMismatchError(f"Incompatible dimensions: {self.dimension} and {other.dimension}")
 
