@@ -12,8 +12,8 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
-from math import isfinite
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from math import isfinite
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -31,6 +31,7 @@ from .feature_history_store import (
     FeatureHistoryStoreIntegrityError,
 )
 from .module_registry import ModuleRegistry
+from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 from .workspace_store import (
     SQLiteWorkspaceStore,
     WorkspaceNotFoundError,

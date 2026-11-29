@@ -10,7 +10,6 @@ from jsonschema import Draft202012Validator
 
 from universal_platform.engineering.shared_api_errors import create_error_envelope
 
-
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[1]
     / "schemas"
