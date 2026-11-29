@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import math
 import unittest
+
+from jsonschema import Draft202012Validator
 from pathlib import Path
 
 from universal_platform.engineering.shared_api_errors import create_error_envelope
@@ -41,27 +43,38 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
         self.assertEqual(result["request_id"], "req_12345678")
         self.assertNotIn("request_id", result["error"])
 
-    def test_output_fields_match_shared_json_schema(self) -> None:
+    def test_output_conforms_to_canonical_json_schema(self) -> None:
         schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-        payload = create_error_envelope(
-            "INVALID_INPUT",
-            "A required field is missing.",
-            details={"field": "name"},
-            request_id="req_12345678",
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        payloads = (
+            create_error_envelope("NOT_FOUND", "The requested item was not found."),
+            create_error_envelope(
+                "INVALID_INPUT",
+                "A required field is missing.",
+                details={"field": "name", "context": {"allowed": ["name", "email"]}},
+                request_id="req_12345678",
+            ),
         )
-        self.assertTrue(set(schema["required"]).issubset(payload))
-        error_schema = schema["properties"]["error"]
-        self.assertTrue(set(error_schema["required"]).issubset(payload["error"]))
-        self.assertRegex(
-            payload["error"]["code"], error_schema["properties"]["code"]["pattern"]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                self.assertEqual(list(validator.iter_errors(payload)), [])
+
+    def test_schema_rejects_invalid_envelope_shapes(self) -> None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        validator = Draft202012Validator(schema)
+        invalid_payloads = (
+            {},
+            {"error": {"code": "not_found", "message": "Safe"}},
+            {"error": {"code": "NOT_FOUND"}},
+            {"error": {"code": "NOT_FOUND", "message": "Safe", "trace": "secret"}},
+            {"error": {"code": "NOT_FOUND", "message": "Safe"}, "request_id": "bad id"},
+            {"error": {"code": "NOT_FOUND", "message": "x" * 513}},
+            {"error": {"code": "NOT_FOUND", "message": "Safe", "details": []}},
         )
-        self.assertLessEqual(
-            len(payload["error"]["message"]),
-            error_schema["properties"]["message"]["maxLength"],
-        )
-        self.assertRegex(
-            payload["request_id"], schema["properties"]["request_id"]["pattern"]
-        )
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                self.assertNotEqual(list(validator.iter_errors(payload)), [])
 
     def test_rejects_invalid_error_codes(self) -> None:
         for code in ("not_found", "1_BAD", "A", "HAS SPACE", "BAD-CODE", None):
