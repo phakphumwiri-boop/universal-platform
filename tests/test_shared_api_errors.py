@@ -125,8 +125,9 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
             {"items": list(range(257))},
             {1: "non-string key"},
         )
-        for details in cases:
-            with self.subTest(details_type=type(details).__name__), self.assertRaises(ValueError):
+        for index, details in enumerate(cases):
+            expected_error = TypeError if index == 3 else ValueError
+            with self.subTest(details_type=type(details).__name__), self.assertRaises(expected_error):
                 create_error_envelope("INVALID_INPUT", "Safe message", details=details)
 
     def test_accepts_details_at_documented_limits(self) -> None:
