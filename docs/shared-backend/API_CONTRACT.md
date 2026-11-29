@@ -28,6 +28,7 @@ The additive JSON Schema `schemas/shared/error-envelope.schema.json` defines the
 - Optional `error.details` is an object containing only safe structured context.
 - Optional top-level `request_id` mirrors the effective correlation header for diagnostics.
 - Other top-level fields remain permitted for domain compatibility; unknown fields inside `error` are rejected by the schema.
+- Python callers may use `src/universal_platform/engineering/shared_api_errors.py` to construct a shape-checked envelope; its unit tests cover valid and rejected inputs.
 
 This schema applies to new shared integration responses only. It does **not** change existing Laravel validation payloads, rewrite current Python API errors, or require a new gateway. Adopt it only through a versioned endpoint/client change with contract tests.
 
