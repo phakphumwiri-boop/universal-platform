@@ -5,6 +5,7 @@ error formats remain stable until a versioned migration is approved.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -23,8 +24,9 @@ def create_error_envelope(
 ) -> dict[str, Any]:
     """Return an error payload conforming to the shared envelope contract.
 
-    ``message`` must be user-safe. This function validates shape and bounds; it
-    cannot determine whether caller-provided text or details contain secrets.
+    ``message`` and ``details`` must be user-safe. Shape, bounds and JSON
+    compatibility are validated here; secret detection requires domain context
+    and remains the caller's responsibility.
     """
     if not isinstance(code, str) or not _ERROR_CODE.fullmatch(code):
         raise ValueError("code must be a stable uppercase error identifier")
@@ -43,7 +45,14 @@ def create_error_envelope(
 
     error: dict[str, Any] = {"code": code, "message": message}
     if details is not None:
-        error["details"] = dict(details)
+        try:
+            # Round-trip ensures details contain only JSON-compatible values,
+            # rejects NaN/Infinity, and detaches nested caller-owned objects.
+            error["details"] = json.loads(
+                json.dumps(details, ensure_ascii=False, allow_nan=False)
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("details must contain only valid JSON values") from exc
     payload: dict[str, Any] = {"error": error}
     if request_id is not None:
         payload["request_id"] = request_id
