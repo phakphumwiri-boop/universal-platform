@@ -267,6 +267,8 @@ def test_jsonl_hash_chain_journal_transaction_snapshot_is_immutable(tmp_path):
         assert records[0]["event_type"] == "EXISTING"
         with pytest.raises(TypeError):
             records[0]["event_type"] = "MUTATED"
+        with pytest.raises(TypeError):
+            records[0]["nested"]["value"] = 2
         return ({"event_type": "APPENDED"},)
 
     journal.append_transaction(inspect)
