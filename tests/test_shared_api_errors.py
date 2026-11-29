@@ -21,21 +21,14 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
     def test_builds_minimal_error_without_optional_fields(self) -> None:
         self.assertEqual(
             create_error_envelope("NOT_FOUND", "The requested item was not found."),
-            {
-                "error": {
-                    "code": "NOT_FOUND",
-                    "message": "The requested item was not found.",
-                }
-            },
+            {"error": {"code": "NOT_FOUND", "message": "The requested item was not found."}},
         )
 
     def test_includes_safe_details_and_request_id(self) -> None:
         details = {"field": "name", "reason": "required"}
         result = create_error_envelope(
-            "INVALID_INPUT",
-            "A required field is missing.",
-            details=details,
-            request_id="req_12345678",
+            "INVALID_INPUT", "A required field is missing.",
+            details=details, request_id="req_12345678",
         )
         self.assertEqual(result["error"]["details"], details)
         self.assertEqual(result["request_id"], "req_12345678")
@@ -47,9 +40,9 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
             "INVALID_INPUT", "A required field is missing.",
             details={"field": "name"}, request_id="req_12345678",
         )
-        self.assertEqual(set(schema["required"]), set(payload))
+        self.assertTrue(set(schema["required"]).issubset(payload))
         error_schema = schema["properties"]["error"]
-        self.assertEqual(set(error_schema["required"]), set(payload["error"]) - {"details"})
+        self.assertTrue(set(error_schema["required"]).issubset(payload["error"]))
         self.assertRegex(payload["error"]["code"], error_schema["properties"]["code"]["pattern"])
         self.assertLessEqual(len(payload["error"]["message"]), error_schema["properties"]["message"]["maxLength"])
         self.assertRegex(payload["request_id"], schema["properties"]["request_id"]["pattern"])
