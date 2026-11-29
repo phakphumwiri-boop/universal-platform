@@ -34,6 +34,15 @@ def _reject_nonstandard_json_constant(value: str):
     raise ValueError(f"journal record contains non-standard JSON constant: {value}")
 
 
+def _freeze_json_value(value: object) -> object:
+    """Recursively freeze JSON containers for read-only transaction callbacks."""
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze_json_value(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_json_value(item) for item in value)
+    return value
+
+
 def _parse_finite_json_float(value: str) -> float:
     """Reject syntactically valid JSON numbers that overflow to infinity."""
     parsed = float(value)
@@ -117,7 +126,7 @@ class JsonlHashChainJournal:
                 sequence, previous_hash, _legacy_count, records = self._verify_bytes(
                     current, include_records=True
                 )
-                verified_snapshot = tuple(MappingProxyType(dict(item)) for item in records)
+                verified_snapshot = tuple(_freeze_json_value(item) for item in records)
                 proposed = tuple(build_records(verified_snapshot))
                 payloads: list[bytes] = []
                 envelopes: list[dict[str, object]] = []
