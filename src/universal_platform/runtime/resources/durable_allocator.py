@@ -479,6 +479,28 @@ class DurableResourceAllocator:
                 raise RuntimeError("operator force release requires a bound supervised worker lease")
             if evidence.identity != lease.process_identity:
                 raise ValueError("operator force-release evidence does not match the recorded process identity")
+
+            # Revalidate time-sensitive authorization and liveness evidence inside
+            # the journal transaction. The service-level check may have happened
+            # before waiting for this cross-process lock; stale proof must never
+            # become releasable merely because the transaction was delayed.
+            committed_at = datetime.now(UTC)
+            authenticated_utc = authenticated_at.astimezone(UTC)
+            evidence_observed_at = evidence.observed_at.astimezone(UTC)
+            allowed_skew = timedelta(seconds=allowed_clock_skew_seconds)
+            if authenticated_utc > committed_at + allowed_skew:
+                raise ValueError("operator authentication became future-dated before durable commit")
+            if committed_at - authenticated_utc > timedelta(
+                seconds=max_authentication_age_seconds
+            ):
+                raise ValueError("operator authentication expired before durable commit")
+            if evidence_observed_at > committed_at + allowed_skew:
+                raise ValueError("process liveness evidence became future-dated before durable commit")
+            if committed_at - evidence_observed_at > timedelta(
+                seconds=max_evidence_age_seconds
+            ):
+                raise ValueError("process liveness evidence became stale before durable commit")
+
             event = self._event("LEASE_FORCE_RELEASED", {
                 "lease_id": lease_id,
                 "operator": {
