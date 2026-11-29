@@ -86,7 +86,7 @@ class FeatureNode:
                 parse_constant=_reject_nonfinite_parameter_constant,
             )
             if not isinstance(raw, dict):
-                raise ValueError("feature parameters must be a JSON object")
+                raise TypeError("feature parameters must be a JSON object")
             canonical = dumps(
                 raw, sort_keys=True, separators=(",", ":"), allow_nan=False
             )

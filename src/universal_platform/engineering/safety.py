@@ -22,9 +22,9 @@ class SafetyDecision:
 
     def __post_init__(self) -> None:
         if not isinstance(self.allowed, bool):
-            raise ValueError("allowed must be boolean")
+            raise TypeError("allowed must be boolean")
         if not isinstance(self.tier, RiskTier):
-            raise ValueError("tier must be a RiskTier")
+            raise TypeError("tier must be a RiskTier")
         if not isinstance(self.status, str) or self.status not in {"ACCEPTED", "REJECTED"}:
             raise ValueError("status must be ACCEPTED or REJECTED")
         if not isinstance(self.reasons, tuple) or any(
@@ -62,9 +62,9 @@ class SafetyGate:
         if not isinstance(action, str) or not action.strip():
             raise ValueError("action must be a non-empty string")
         if not isinstance(tier, RiskTier):
-            raise ValueError("tier must be a RiskTier")
+            raise TypeError("tier must be a RiskTier")
         if not isinstance(approved, bool) or not isinstance(qualified_review, bool):
-            raise ValueError("approval and qualified review flags must be booleans")
+            raise TypeError("approval and qualified review flags must be booleans")
 
         normalized = action.strip().lower()
         if normalized in self.PHYSICAL_ACTIONS or tier is RiskTier.PHYSICAL_EXECUTION:

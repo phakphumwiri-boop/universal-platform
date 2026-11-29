@@ -19,8 +19,6 @@ from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
-
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
 from .errors import InvalidModelError
@@ -39,6 +37,7 @@ from .workspace_store import (
     WorkspaceRevisionConflict,
     WorkspaceStoreIntegrityError,
 )
+from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 
 _HISTORY_ID = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
 _REQUEST_ID = REQUEST_ID_PATTERN

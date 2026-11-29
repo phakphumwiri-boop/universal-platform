@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
@@ -49,7 +49,7 @@ class WorkspaceRecord:
     def __post_init__(self) -> None:
         try:
             if not isinstance(self.workspace_id, str):
-                raise ValueError("workspace_id must be a canonical UUID")
+                raise TypeError("workspace_id must be a canonical UUID")
             try:
                 canonical_workspace_id = str(UUID(self.workspace_id))
             except (ValueError, AttributeError) as exc:

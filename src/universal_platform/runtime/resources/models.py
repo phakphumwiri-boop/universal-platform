@@ -73,7 +73,7 @@ class ResourceMetric:
         if not isinstance(self.unit, str) or not self.unit.strip():
             raise ValueError("metric unit must be a non-empty string")
         if isinstance(self.value, bool) or not isinstance(self.value, (int, float)):
-            raise ValueError("metric value must be numeric")
+            raise TypeError("metric value must be numeric")
         if not isfinite(float(self.value)) or self.value < 0:
             raise ValueError("metric value must be finite and non-negative")
 

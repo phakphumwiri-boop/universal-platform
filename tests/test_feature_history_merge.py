@@ -225,7 +225,9 @@ def test_merge_result_records_reject_malformed_public_values():
 
 
 def test_merge_result_requires_a_conflict_for_failed_outcome():
-    from universal_platform.engineering.feature_history_merge import FeatureHistoryMergeResult
+    from universal_platform.engineering.feature_history_merge import (
+        FeatureHistoryMergeResult,
+    )
 
     with pytest.raises(InvalidModelError, match="either a merged history"):
         FeatureHistoryMergeResult(None, ())
