@@ -1477,3 +1477,54 @@ def test_http_api_fails_closed_when_request_audit_cannot_be_started(api, monkeyp
     assert audit.count() == 0
     assert audit.verify()
 
+@pytest.mark.parametrize(
+    ("path", "method", "expected_status", "expected_code"),
+    (
+        ("/v1/modules/org.unknown.module", "GET", 404, "MODULE_NOT_FOUND"),
+        ("/v1/modules", "POST", 405, "METHOD_NOT_ALLOWED"),
+        ("/v1/modules?unexpected=true", "GET", 400, "UNEXPECTED_QUERY"),
+    ),
+)
+def test_request_id_is_correlated_across_domain_error_responses_and_audit(
+    api, path, method, expected_status, expected_code
+):
+    base, audit, _ = api
+    request_id = f"domain-error-{expected_status}"
+    request = Request(
+        base + path,
+        data=b"{}" if method == "POST" else None,
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "Origin": base,
+            "X-Request-ID": request_id,
+            **({"Content-Type": "application/json"} if method == "POST" else {}),
+        },
+        method=method,
+    )
+    try:
+        response = urlopen(request, timeout=3)
+    except HTTPError as exc:
+        response = exc
+
+    payload = json.loads(response.read())
+    assert response.code == expected_status
+    assert response.headers["X-Request-ID"] == request_id
+    assert payload["request_id"] == request_id
+    assert payload["error"]["code"] == expected_code
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    matching = [event for event in events if event["request_id"] == request_id]
+    assert [event["event"] for event in matching] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert matching[-1]["status"] == expected_status
+    assert matching[-1]["outcome"] == expected_code
+
