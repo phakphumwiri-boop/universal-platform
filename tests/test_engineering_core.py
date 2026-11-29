@@ -228,3 +228,37 @@ def test_quantity_rejects_non_quantity_addition_and_subtraction():
         _ = quantity + 1
     with pytest.raises(EngineeringError):
         _ = quantity - "1"
+
+
+@pytest.mark.parametrize(
+    "assembly",
+    [
+        Assembly(None, (), ()),
+        Assembly("assembly", [], ()),
+        Assembly("assembly", (object(),), ()),
+        Assembly("assembly", (PartOccurrence("base", "part", "1"),), [Joint("j", "base", "base", JointType.FIXED)]),
+        Assembly("assembly", (PartOccurrence("base", "part", "1"),), (Joint("j", "base", "base", JointType.REVOLUTE, axis=object()),)),
+        Assembly("assembly", (PartOccurrence("base", "part", "1"),), (Joint("j", "base", "base", JointType.FIXED, lower_limit=True),)),
+    ],
+)
+def test_assembly_validation_reports_malformed_contracts_without_crashing(assembly):
+    errors = assembly.validate()
+    assert errors
+    assert all(isinstance(item, str) and item for item in errors)
+
+
+def test_assembly_validation_rejects_nonfinite_and_inverted_joint_limits():
+    occurrences = (PartOccurrence("base", "part", "1"), PartOccurrence("arm", "part", "1"))
+    nonfinite = Assembly(
+        "assembly",
+        occurrences,
+        (Joint("joint.nonfinite", "base", "arm", JointType.REVOLUTE, Vec3(0, 0, 1), float("inf"), 2),),
+    )
+    inverted = Assembly(
+        "assembly",
+        occurrences,
+        (Joint("joint.inverted", "base", "arm", JointType.REVOLUTE, Vec3(0, 0, 1), 3, 2),),
+    )
+
+    assert any("non-finite lower" in item for item in nonfinite.validate())
+    assert any("inverted limits" in item for item in inverted.validate())
