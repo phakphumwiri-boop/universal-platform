@@ -353,6 +353,13 @@ class SQLiteFeatureHistoryStore:
             raise FeatureHistoryStoreIntegrityError("navigation stack JSON is invalid") from exc
         if not isinstance(undo_stack, list) or not isinstance(redo_stack, list):
             raise FeatureHistoryStoreIntegrityError("navigation stacks must be JSON arrays")
+        if (
+            _canonical_json(undo_stack) != row[0]
+            or _canonical_json(redo_stack) != row[1]
+        ):
+            raise FeatureHistoryStoreIntegrityError(
+                "navigation stack JSON is not canonical"
+            )
         for stack in (undo_stack, redo_stack):
             if any(
                 isinstance(item, bool) or not isinstance(item, int)
