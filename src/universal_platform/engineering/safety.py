@@ -25,7 +25,7 @@ class SafetyDecision:
             raise ValueError("allowed must be boolean")
         if not isinstance(self.tier, RiskTier):
             raise ValueError("tier must be a RiskTier")
-        if self.status not in {"ACCEPTED", "REJECTED"}:
+        if not isinstance(self.status, str) or self.status not in {"ACCEPTED", "REJECTED"}:
             raise ValueError("status must be ACCEPTED or REJECTED")
         if not isinstance(self.reasons, tuple) or any(
             not isinstance(reason, str) or not reason.strip()
