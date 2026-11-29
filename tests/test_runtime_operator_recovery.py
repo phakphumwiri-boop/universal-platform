@@ -295,27 +295,39 @@ def test_live_linux_worker_exit_is_verified_before_durable_operator_release(tmp_
         assert inspector.inspect(identity).status is ProcessLiveness.PRESENT
         process.terminate()
         process.wait(timeout=10)
-        assert inspector.inspect(identity).status is ProcessLiveness.ABSENT
+        evidence = inspector.inspect(identity)
+        assert evidence.status in {ProcessLiveness.ABSENT, ProcessLiveness.UNKNOWN}
 
         result = service_for(
             allocator, inspector, StaticAuthorizer()
         ).recover(lease.lease_id, "verified live Linux worker process-group exit", object())
 
-        assert result.status is ProcessLiveness.ABSENT
-        assert result.action == "released"
-        assert result.audit_reference
-        assert allocator.active_leases() == ()
-        assert allocator.quarantined_leases() == ()
         restarted = DurableResourceAllocator(
             tmp_path, capacity(), pool_id="live-linux-operator-recovery"
         )
-        assert restarted.active_leases() == ()
-        assert restarted.quarantined_leases() == ()
-        assert any(
-            record["event_type"] == "LEASE_FORCE_RELEASED"
-            and record["record_hash"] == result.audit_reference
-            for record in restarted._journal.read_all()
-        )
+        if evidence.status is ProcessLiveness.ABSENT:
+            assert result.status is ProcessLiveness.ABSENT
+            assert result.action == "released"
+            assert result.audit_reference
+            assert allocator.active_leases() == ()
+            assert allocator.quarantined_leases() == ()
+            assert restarted.active_leases() == ()
+            assert restarted.quarantined_leases() == ()
+            assert any(
+                record["event_type"] == "LEASE_FORCE_RELEASED"
+                and record["record_hash"] == result.audit_reference
+                for record in restarted._journal.read_all()
+            )
+        else:
+            # Restricted procfs visibility is not proof of process absence.
+            # Recovery must retain the lease across restart rather than guess.
+            assert result.status is ProcessLiveness.UNKNOWN
+            assert result.action == "retained_quarantine"
+            assert result.audit_reference is None
+            assert allocator.active_leases() == (lease,)
+            assert [item[0].lease_id for item in allocator.quarantined_leases()] == [lease.lease_id]
+            assert restarted.active_leases() == (lease,)
+            assert [item[0].lease_id for item in restarted.quarantined_leases()] == [lease.lease_id]
     finally:
         if process.poll() is None:
             process.terminate()
