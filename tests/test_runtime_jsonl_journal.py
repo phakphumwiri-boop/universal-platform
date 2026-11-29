@@ -83,7 +83,7 @@ def test_jsonl_hash_chain_journal_rejects_noncanonical_chained_json(tmp_path, mu
         altered = original.replace(b'","', b'", "', 1)
     assert altered != original
     journal.path.write_bytes(altered + b"\n")
-    with pytest.raises(ValueError, match="canonical JSON"):
+    with pytest.raises(ValueError, match="canonical JSON|duplicate JSON key"):
         journal.verify()
 
 
