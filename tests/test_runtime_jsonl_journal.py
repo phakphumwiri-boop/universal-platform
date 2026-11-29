@@ -232,8 +232,8 @@ def test_jsonl_hash_chain_journal_rolls_back_when_fsync_fails(tmp_path, monkeypa
 @pytest.mark.parametrize(
     "payload",
     [
-        b'{"event_type":"legacy","event_type":"tampered"}\\n',
-        b'{"outer":{"value":1,"value":2}}\\n',
+        b'{"event_type":"legacy","event_type":"tampered"}\n',
+        b'{"outer":{"value":1,"value":2}}\n',
     ],
 )
 def test_jsonl_hash_chain_journal_rejects_duplicate_keys_in_legacy_records(
