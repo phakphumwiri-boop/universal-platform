@@ -70,7 +70,7 @@ class Assembly:
     def validate(self) -> tuple[str, ...]:
         errors: list[str] = []
         if not isinstance(self.assembly_id, str) or not self.assembly_id.strip():
-            errors.append("Assembly identifier must be a non-empty string")
+            errors.append("Assembly identifier is required")
 
         if not isinstance(self.occurrences, tuple):
             errors.append("Occurrences must be an immutable tuple")
@@ -83,13 +83,13 @@ class Assembly:
                 errors.append("Occurrences must contain PartOccurrence records")
                 continue
             if not isinstance(occurrence.occurrence_id, str) or not occurrence.occurrence_id.strip():
-                errors.append("Occurrence identifiers must be non-empty strings")
+                errors.append("Occurrence identifiers must be non-empty")
             else:
                 occurrence_ids.append(occurrence.occurrence_id)
             if not isinstance(occurrence.part_id, str) or not occurrence.part_id.strip():
-                errors.append(f"Occurrence {occurrence.occurrence_id!r} has an invalid part_id")
+                errors.append(f"Occurrence {occurrence.occurrence_id!r} has empty part_id")
             if not isinstance(occurrence.revision, str) or not occurrence.revision.strip():
-                errors.append(f"Occurrence {occurrence.occurrence_id!r} has an invalid revision")
+                errors.append(f"Occurrence {occurrence.occurrence_id!r} has empty revision")
         if len(occurrence_ids) != len(set(occurrence_ids)):
             errors.append("Duplicate occurrence_id")
 
