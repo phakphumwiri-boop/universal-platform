@@ -19,7 +19,7 @@
 
 | Order | Workstream | Scope | Closure evidence | Status |
 |---:|---|---|---|---|
-| 1 | Durable storage | Checkpoint schema, atomic snapshot persistence, segment anchor, archive retention, bounded admission and replay compatibility | Fault-injection tests; active/quarantined lease preservation; exact-head and post-merge CI | IN PROGRESS — contract reviewed; implementation not yet changed |
+| 1 | Durable storage | Checkpoint schema, atomic snapshot persistence, segment anchor, archive retention, bounded admission and replay compatibility | Fault-injection tests; active/quarantined lease preservation; exact-head and post-merge CI | PARTIAL — verifiable active/quarantined state-checkpoint event and replay validation implemented; atomic snapshot replacement, segment rotation, archive retention and compaction remain open |
 | 2 | Recovery engine | Crash/restart replay, worker reconciliation, stale/unknown identity handling | Restart and failure-injection tests; no double allocation | NOT STARTED |
 | 3 | Security and authorization | Trusted host boundary, operator authentication/authorization, audit integrity and threat-model limits | Negative authorization tests; durable audit tests; explicit non-claims | NOT STARTED |
 | 4 | Runtime isolation | Process-tree containment and enforceable resource limits | OS-specific tests on each supported runner; unsupported behavior fails closed | NOT STARTED |
@@ -35,7 +35,8 @@
 - `DurableResourceAllocator` reconstructs lease state by replaying the complete event sequence beginning with `POOL_INITIALIZED`.
 - A safe compaction cannot simply truncate the file: it must preserve active and quarantined leases, pinned capacity, sequence/head provenance and a verifiable segment boundary.
 - The existing unkeyed SHA-256 chain detects accidental corruption but is not an authenticated trust anchor against a privileged writer.
-- The durable worker lease contract already specifies checkpoint, segment anchor, archive and retention requirements. Those requirements remain open until executable behavior and fault-injection evidence exist.
+- The allocator now emits `LEASE_STATE_CHECKPOINT` snapshots containing active leases, quarantine reasons, covered sequence/head hash and a SHA-256 digest; replay validates each snapshot against the reconstructed state at that exact chain position. This is a checkpoint marker only: it does not truncate, rotate, compact or bound retained history, and the full journal remains replayed.
+- Atomic snapshot replacement, segment anchors, archive retention, bounded admission and cross-platform fault-injection requirements remain open.
 
 ## Markdown inventory
 
@@ -245,4 +246,5 @@ The following is the complete tracked Markdown path inventory at the execution b
 ## Change log
 
 - Baseline inventory created from the recursive Git tree at `17c0a236872fdfd5e408cb92fac7be004d263673`.
-- No runtime implementation change is represented by this inventory commit.
+- PR #2 merged to `main` as `f30c10045f8a08f9de42c98434aaf5f0153a9435`; exact PR-head Python, browser E2E, Windows supervisor, workflow sanity, repository quality and Linux/Windows shell checks passed.
+- Durable storage implementation slice adds `LEASE_STATE_CHECKPOINT` with strict replay validation on `feat/durable-journal-checkpoint-rotation`; CI evidence is pending.

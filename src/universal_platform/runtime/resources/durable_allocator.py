@@ -572,6 +572,46 @@ class DurableResourceAllocator:
         self._replay(records)
         return self._journal.verify()
 
+    def checkpoint(self) -> dict[str, object]:
+        """Append a verifiable snapshot of active and quarantined lease state.
+
+        This is a state-checkpoint event, not compaction: all prior history is
+        retained and replay still verifies the complete hash chain.
+        """
+        result: dict[str, object] = {}
+
+        def create(records):
+            self._validate_pool(records)
+            if not records:
+                raise ValueError("durable resource pool has no initialization event")
+            state, quarantined = self._replay(records)
+            previous = records[-1]
+            active_leases = [self._lease_payload(state[key]) for key in sorted(state)]
+            quarantined_leases = [
+                {"lease_id": key, "reason": quarantined[key]}
+                for key in sorted(quarantined)
+            ]
+            snapshot = {
+                "pool_id": self.pool_id,
+                "schema_version": self._SCHEMA_VERSION,
+                "covered_sequence": previous["sequence"],
+                "covered_head_hash": previous["record_hash"],
+                "active_leases": active_leases,
+                "quarantined_leases": quarantined_leases,
+            }
+            digest = hashlib.sha256(
+                json.dumps(snapshot, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            ).hexdigest()
+            event = self._event("LEASE_STATE_CHECKPOINT", {**snapshot, "snapshot_sha256": digest})
+            result["event"] = event
+            return (event,)
+
+        appended = self._journal.append_transaction(create)
+        if len(appended) != 1:
+            raise RuntimeError("durable state checkpoint was not appended")
+        return appended[0]
+
+
     def _event(self, event_type: str, payload: dict[str, object]) -> dict[str, object]:
         return {
             "schema_version": self._SCHEMA_VERSION,
@@ -615,7 +655,7 @@ class DurableResourceAllocator:
     def _replay(self, records):
         state: dict[str, DurableResourceLease] = {}
         quarantined: dict[str, str] = {}
-        for record in records[1:]:
+        for index, record in enumerate(records[1:], start=1):
             event_type = record.get("event_type")
             lease_id = record.get("lease_id")
             if event_type == "LEASE_ACQUIRED":
@@ -746,6 +786,34 @@ class DurableResourceAllocator:
                     raise ValueError("durable journal operator force-release timestamps are stale or future-dated")
                 del state[lease_id]
                 del quarantined[lease_id]
+            elif event_type == "LEASE_STATE_CHECKPOINT":
+                previous = records[index - 1]
+                active_leases = [self._lease_payload(state[key]) for key in sorted(state)]
+                quarantined_leases = [
+                    {"lease_id": key, "reason": quarantined[key]}
+                    for key in sorted(quarantined)
+                ]
+                snapshot = {
+                    "pool_id": self.pool_id,
+                    "schema_version": self._SCHEMA_VERSION,
+                    "covered_sequence": previous.get("sequence"),
+                    "covered_head_hash": previous.get("record_hash"),
+                    "active_leases": active_leases,
+                    "quarantined_leases": quarantined_leases,
+                }
+                digest = hashlib.sha256(
+                    json.dumps(snapshot, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                ).hexdigest()
+                if (
+                    record.get("pool_id") != self.pool_id
+                    or record.get("schema_version") != self._SCHEMA_VERSION
+                    or record.get("covered_sequence") != previous.get("sequence")
+                    or record.get("covered_head_hash") != previous.get("record_hash")
+                    or record.get("active_leases") != active_leases
+                    or record.get("quarantined_leases") != quarantined_leases
+                    or record.get("snapshot_sha256") != digest
+                ):
+                    raise ValueError("durable journal state checkpoint is invalid")
             else:
                 raise ValueError(f"unsupported durable lease event: {event_type}")
         return state, quarantined

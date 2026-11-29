@@ -244,6 +244,55 @@ def test_identity_only_worker_lease_allows_empty_resource_metrics_but_ordinary_l
         allocator.allocate("ordinary-runtime", (), ttl_seconds=None)
 
 
+def test_durable_state_checkpoint_preserves_active_and_quarantined_leases(tmp_path):
+    allocator = DurableResourceAllocator(tmp_path, capacity(), pool_id="state-checkpoint")
+    ordinary = allocator.allocate(
+        "ordinary-owner",
+        (ResourceMetric("cpu.cores", 1, "cores"),),
+        ttl_seconds=None,
+    )
+    worker = allocator.allocate_worker(
+        "runtime",
+        (ResourceMetric("memory.bytes", 128, "bytes"),),
+        host_instance_id="host-checkpoint",
+        worker_id="worker-checkpoint",
+    )
+    identity = worker_identity(worker_id="worker-checkpoint", host_instance_id="host-checkpoint")
+    allocator.bind_process_identity(worker.lease_id, identity)
+    allocator.quarantine(worker.lease_id, "termination evidence unavailable")
+
+    checkpoint = allocator.checkpoint()
+
+    assert checkpoint["event_type"] == "LEASE_STATE_CHECKPOINT"
+    assert checkpoint["covered_sequence"] == checkpoint["sequence"] - 1
+    assert checkpoint["covered_head_hash"] == checkpoint["previous_hash"]
+    assert len(checkpoint["active_leases"]) == 2
+    assert checkpoint["quarantined_leases"] == [
+        {"lease_id": worker.lease_id, "reason": "termination evidence unavailable"}
+    ]
+    assert len(checkpoint["snapshot_sha256"]) == 64
+
+    restarted = DurableResourceAllocator(tmp_path, capacity(), pool_id="state-checkpoint")
+    assert {lease.lease_id for lease in restarted.active_leases()} == {ordinary.lease_id, worker.lease_id}
+    assert restarted.quarantined_leases() == ((worker, "termination evidence unavailable"),)
+    assert restarted.verify()[0] == checkpoint["sequence"]
+
+
+def test_durable_state_checkpoint_tracks_subsequent_state_changes(tmp_path):
+    allocator = DurableResourceAllocator(tmp_path, capacity(), pool_id="checkpoint-follow-up")
+    lease = allocator.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    allocator.checkpoint()
+    assert allocator.release(lease.lease_id)
+    allocator.checkpoint()
+
+    restarted = DurableResourceAllocator(tmp_path, capacity(), pool_id="checkpoint-follow-up")
+    assert restarted.active_leases() == ()
+    events = [item["event_type"] for item in restarted._journal.read_all()]
+    assert events.count("LEASE_STATE_CHECKPOINT") == 2
+
+
 class StaticProcessInspector:
     def __init__(self, status, *, reason=None, mismatch=False):
         self.status = status
