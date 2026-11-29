@@ -147,8 +147,9 @@ class SQLiteWorkspaceStore:
 
     @staticmethod
     def _decode(row: sqlite3.Row) -> WorkspaceRecord:
+        encoded_metadata = row["metadata_json"]
         try:
-            metadata = json.loads(row["metadata_json"])
+            metadata = json.loads(encoded_metadata)
         except (TypeError, json.JSONDecodeError) as exc:
             raise WorkspaceStoreIntegrityError(
                 "stored workspace metadata is invalid JSON"
@@ -156,6 +157,16 @@ class SQLiteWorkspaceStore:
         if not isinstance(metadata, dict):
             raise WorkspaceStoreIntegrityError(
                 "stored workspace metadata must be a JSON object"
+            )
+        try:
+            canonical_metadata = _canonical_json(metadata)
+        except (TypeError, ValueError) as exc:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace metadata contains invalid JSON values"
+            ) from exc
+        if canonical_metadata != encoded_metadata:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace metadata is not canonical JSON"
             )
         return WorkspaceRecord(
             workspace_id=row["workspace_id"],
