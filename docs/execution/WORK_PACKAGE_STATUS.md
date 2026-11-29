@@ -20,11 +20,11 @@
 
 ## Candidate branch delta — 2026-11-29 (not integrated)
 
-Candidate branch `feat/shared-error-envelope-contract`, exact implementation HEAD `860d377bb1b55f33ec2f2fdfb70f0c064d187c3c`, has passing Engineering Core (run `46267560132`), Cross-Shell (run `46267560072`, 4/4 jobs) and Repository Quality/Dependency Security (run `46267560135`). All three runs target the same SHA. This evidence does not change the `main` baseline above.
+Candidate branch `feat/shared-error-envelope-contract`, exact implementation HEAD `71f44f1d2d86caf4e073a89c61838e54958ce2b2`, has passing Engineering Core (run `46269842511`), Cross-Shell (run `46269842488`, 4/4 jobs including Windows PowerShell) and Repository Quality/Dependency Security (run `46269842521`). All three runs target the same SHA. This evidence does not change the `main` baseline above.
 
 - WP-09: authenticated, evidence-bound operator recovery and durable force-release audit are implemented and tested on the candidate branch (RT-006). Production host identity/authorization adapter integration, deployment acceptance and the remaining journal lifecycle/isolation work are still open.
 - WP-13: branch-push Ruff and `pip-audit` gates pass on the candidate branch. Type checking, source security analysis and enforced GitHub required checks/branch protection remain open.
-- API error contract: `shared_api_errors.py` now bounds nested JSON-compatible `details` (depth, object/array cardinality, string length and serialized bytes), rejects non-finite/non-JSON values and has boundary/negative tests. It is intentionally not wired into existing domain endpoints; endpoint migration and compatibility acceptance remain open.
+- API error contract: `shared_api_errors.py` now bounds nested JSON-compatible `details` (depth, object/array cardinality, string length and serialized bytes), rejects non-finite/non-JSON values and circular references, with boundary/negative tests. It is intentionally not wired into existing domain endpoints; endpoint migration and compatibility acceptance remain open.
 - WP-14: remains INCOMPLETE. Passing these workflows is not repository-wide product acceptance.
 
 ## Historical work-package reconciliation — 2026-11-22 (superseded)
