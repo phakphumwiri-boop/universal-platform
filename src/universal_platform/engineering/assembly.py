@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from math import isclose, isfinite, sqrt
+from math import hypot, isclose, isfinite
 
 from .geometry import Vec3
 
@@ -152,9 +152,7 @@ class Assembly:
             elif joint.axis is not None and not isinstance(joint.axis, Vec3):
                 errors.append(f"Joint {joint.joint_id} axis must be a Vec3")
             elif isinstance(joint.axis, Vec3):
-                magnitude = sqrt(
-                    joint.axis.x ** 2 + joint.axis.y ** 2 + joint.axis.z ** 2
-                )
+                magnitude = hypot(joint.axis.x, joint.axis.y, joint.axis.z)
                 if magnitude <= 1e-12:
                     errors.append(f"Joint {joint.joint_id} axis must be non-zero")
                 elif not isfinite(magnitude) or not isclose(
