@@ -262,3 +262,12 @@ def test_assembly_validation_rejects_nonfinite_and_inverted_joint_limits():
 
     assert any("non-finite lower" in item for item in nonfinite.validate())
     assert any("inverted limits" in item for item in inverted.validate())
+
+
+def test_assembly_validation_handles_extreme_finite_joint_axis_without_overflow():
+    assembly = Assembly(
+        "assembly",
+        (PartOccurrence("base", "part", "1"), PartOccurrence("arm", "part", "1")),
+        (Joint("joint.extreme", "base", "arm", JointType.REVOLUTE, Vec3(1e308, 0, 0)),),
+    )
+    assert any("normalized to unit length" in item for item in assembly.validate())
