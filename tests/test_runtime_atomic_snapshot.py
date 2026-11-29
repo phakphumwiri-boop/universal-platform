@@ -78,3 +78,17 @@ def test_atomic_snapshot_store_enforces_snapshot_size_limit(tmp_path):
     payload["active_leases"][0]["large"] = "x" * 2048
     with pytest.raises(ValueError, match="byte limit"):
         AtomicSnapshotStore(tmp_path, max_snapshot_bytes=1024).write(payload)
+
+
+def test_atomic_snapshot_store_does_not_publish_when_file_fsync_fails(tmp_path, monkeypatch):
+    import os
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated snapshot fsync failure")
+
+    monkeypatch.setattr(os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="simulated snapshot fsync failure"):
+        AtomicSnapshotStore(tmp_path).write(snapshot())
+
+    assert not list(tmp_path.glob("checkpoint-*.json"))
+    assert not list(tmp_path.glob(".*.tmp"))
