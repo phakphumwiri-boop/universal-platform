@@ -48,6 +48,7 @@ def test_resource_record_rejects_invalid_runtime_types(field, value, error):
     [
         (lambda: ResourceMetric(None, 1, "bytes"), ValueError),
         (lambda: ResourceMetric("memory", 1, None), ValueError),
+        (lambda: ResourceMetric("memory", "high", "bytes"), TypeError),
         (lambda: ResourceSnapshot("host", True, datetime.now(UTC), ()), TypeError),
         (lambda: ResourceSnapshot("host", 1, "now", ()), TypeError),
         (lambda: ResourceSnapshot("host", 1, datetime.now(UTC), []), TypeError),

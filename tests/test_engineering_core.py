@@ -27,7 +27,7 @@ from universal_platform.engineering.provenance import (
     EvidenceStatus,
 )
 from universal_platform.engineering.quantity import Quantity
-from universal_platform.engineering.safety import RiskTier, SafetyGate
+from universal_platform.engineering.safety import RiskTier, SafetyDecision, SafetyGate
 from universal_platform.engineering.simulation import solve_static_linear_system
 
 
@@ -79,6 +79,22 @@ def test_constraint_results_are_explicit():
 def test_unknown_evidence_cannot_pass():
     with pytest.raises(ValueError):
         EvidenceRecord(EvidenceKind.UNKNOWN, EvidenceStatus.PASS, "unknown")
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: SafetyDecision("yes", RiskTier.LOW_CONSEQUENCE, "ACCEPTED", ()),
+        lambda: SafetyDecision(True, "LOW_CONSEQUENCE", "ACCEPTED", ()),
+        lambda: SafetyGate().evaluate("offline_calculation", "LOW_CONSEQUENCE"),
+        lambda: SafetyGate().evaluate(
+            "offline_calculation", RiskTier.LOW_CONSEQUENCE, approved=1
+        ),
+    ],
+)
+def test_safety_contract_rejects_wrong_runtime_types(factory):
+    with pytest.raises(TypeError):
+        factory()
 
 
 def test_safety_gate_denies_physical_actions():
