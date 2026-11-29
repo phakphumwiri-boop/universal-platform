@@ -11,12 +11,13 @@ import json
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
+from copy import deepcopy
 from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
 from threading import RLock
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 _SCHEMA_VERSION = 1
 _MAX_NAME_LENGTH = 120
@@ -45,12 +46,33 @@ class WorkspaceRecord:
     created_at: str
     updated_at: str
 
+    def __post_init__(self) -> None:
+        try:
+            if not isinstance(self.workspace_id, str) or str(UUID(self.workspace_id)) != self.workspace_id:
+                raise ValueError("workspace_id must be a canonical UUID")
+            _validate_text(self.name, "name", _MAX_NAME_LENGTH, required=True)
+            _validate_text(self.description, "description", _MAX_DESCRIPTION_LENGTH, required=False)
+            if isinstance(self.revision, bool) or not isinstance(self.revision, int) or self.revision < 1:
+                raise ValueError("revision must be a positive integer")
+            if not isinstance(self.metadata, dict):
+                raise TypeError("metadata must be an object")
+            _validate_json_value(self.metadata)
+            for label, value in (("created_at", self.created_at), ("updated_at", self.updated_at)):
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{label} must be a non-empty timestamp")
+                parsed = datetime.fromisoformat(value)
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    raise ValueError(f"{label} must include a timezone")
+            object.__setattr__(self, "metadata", deepcopy(self.metadata))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid workspace record: {exc}") from exc
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "workspace_id": self.workspace_id,
             "name": self.name,
             "description": self.description,
-            "metadata": dict(self.metadata),
+            "metadata": deepcopy(self.metadata),
             "revision": self.revision,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -168,15 +190,20 @@ class SQLiteWorkspaceStore:
             raise WorkspaceStoreIntegrityError(
                 "stored workspace metadata is not canonical JSON"
             )
-        return WorkspaceRecord(
-            workspace_id=row["workspace_id"],
-            name=row["name"],
-            description=row["description"],
-            metadata=metadata,
-            revision=int(row["revision"]),
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        try:
+            return WorkspaceRecord(
+                workspace_id=row["workspace_id"],
+                name=row["name"],
+                description=row["description"],
+                metadata=metadata,
+                revision=int(row["revision"]),
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise WorkspaceStoreIntegrityError(
+                "stored workspace record violates its data contract"
+            ) from exc
 
     def create(
         self,

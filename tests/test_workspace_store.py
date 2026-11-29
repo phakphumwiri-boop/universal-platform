@@ -190,3 +190,52 @@ def test_workspace_rejects_noncanonical_or_invalid_persisted_metadata(
 
     with pytest.raises(WorkspaceStoreIntegrityError):
         SQLiteWorkspaceStore(database).get(created.workspace_id)
+
+
+
+def test_workspace_record_rejects_invalid_fields_and_defensively_copies_metadata(tmp_path):
+    from universal_platform.engineering.workspace_store import WorkspaceRecord
+
+    store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
+    created = store.create("Defensive", metadata={"nested": {"items": [1, 2]}})
+    exported = created.to_dict()
+    exported["metadata"]["nested"]["items"].append(3)
+    assert store.get(created.workspace_id).metadata == {"nested": {"items": [1, 2]}}
+
+    with pytest.raises(ValueError, match="canonical UUID"):
+        WorkspaceRecord(
+            "not-a-uuid", "Name", "", {}, 1,
+            created.created_at, created.updated_at,
+        )
+    with pytest.raises(ValueError, match="timezone"):
+        WorkspaceRecord(
+            created.workspace_id, "Name", "", {}, 1,
+            "2026-01-01T00:00:00", created.updated_at,
+        )
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("name", ""),
+        ("description", "x" * 2001),
+        ("revision", 0),
+        ("created_at", "not-a-timestamp"),
+        ("updated_at", "2026-01-01T00:00:00"),
+    ],
+)
+def test_workspace_store_rejects_corrupt_persisted_record_fields(
+    column, value, tmp_path
+):
+    database = tmp_path / "workspaces.sqlite3"
+    store = SQLiteWorkspaceStore(database)
+    created = store.create("Integrity")
+    allowed = {"name", "description", "revision", "created_at", "updated_at"}
+    assert column in allowed
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            f"UPDATE workspaces SET {column} = ? WHERE workspace_id = ?",
+            (value, created.workspace_id),
+        )
+    with pytest.raises(WorkspaceStoreIntegrityError):
+        SQLiteWorkspaceStore(database).get(created.workspace_id)
