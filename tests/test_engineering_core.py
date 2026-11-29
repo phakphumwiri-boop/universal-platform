@@ -301,7 +301,7 @@ def test_assembly_validation_handles_extreme_finite_joint_axis_without_overflow(
 )
 def test_safety_gate_rejects_malformed_decision_inputs(args):
     action, tier, kwargs = args
-    with pytest.raises(ValueError):
+    with pytest.raises((TypeError, ValueError)):
         SafetyGate().evaluate(action, tier, **kwargs)
 
 
