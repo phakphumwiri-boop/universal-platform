@@ -44,6 +44,99 @@ _MATURITY = frozenset({
 })
 
 
+_SCHEMA_ANNOTATIONS = frozenset({
+    "$schema", "$id", "title", "description", "default", "examples",
+    "x-schema-version",
+})
+_SCHEMA_KEYWORDS = frozenset({
+    "type", "required", "properties", "additionalProperties", "items",
+    "minItems", "maxItems", "minProperties", "maxProperties",
+    "minLength", "maxLength", "minimum", "maximum", "enum", "const",
+})
+_SCHEMA_TYPES = frozenset({"object", "array", "string", "boolean", "integer", "number", "null"})
+
+
+def _validate_schema_definition(schema: Mapping[str, Any], path: str) -> None:
+    """Reject malformed or unsupported schema rules at manifest registration."""
+    def visit(node: Mapping[str, Any], node_path: str, depth: int) -> None:
+        if depth > 64:
+            raise InvalidModelError(f"{node_path} exceeds schema nesting limits")
+        unsupported = set(node) - _SCHEMA_KEYWORDS - _SCHEMA_ANNOTATIONS
+        if unsupported:
+            raise InvalidModelError(f"{node_path} uses unsupported schema keywords: {sorted(unsupported)}")
+        expected = node.get("type")
+        if not isinstance(expected, str) or expected not in _SCHEMA_TYPES:
+            raise InvalidModelError(f"{node_path} must declare a supported type")
+        if "enum" in node:
+            values = node["enum"]
+            if not isinstance(values, tuple) or not values:
+                raise InvalidModelError(f"{node_path}.enum must be a non-empty array")
+        if expected == "object":
+            properties = node.get("properties", {})
+            required = node.get("required", ())
+            if not isinstance(properties, Mapping):
+                raise InvalidModelError(f"{node_path}.properties must be an object")
+            if not isinstance(required, tuple) or any(
+                not isinstance(item, str) or not item for item in required
+            ):
+                raise InvalidModelError(f"{node_path}.required must contain non-empty strings")
+            if len(required) != len(set(required)):
+                raise InvalidModelError(f"{node_path}.required must not contain duplicates")
+            for key, child in properties.items():
+                if not isinstance(key, str) or not key or not isinstance(child, Mapping):
+                    raise InvalidModelError(f"{node_path}.properties contains an invalid property schema")
+                visit(child, f"{node_path}.properties.{key}", depth + 1)
+            additional = node.get("additionalProperties", True)
+            if isinstance(additional, Mapping):
+                visit(additional, f"{node_path}.additionalProperties", depth + 1)
+            elif not isinstance(additional, bool):
+                raise InvalidModelError(f"{node_path}.additionalProperties must be boolean or a schema")
+            elif additional not in (True, False):
+                raise InvalidModelError(f"{node_path}.additionalProperties must be boolean")
+            for keyword in ("minProperties", "maxProperties"):
+                if keyword in node and (
+                    isinstance(node[keyword], bool) or not isinstance(node[keyword], int)
+                    or node[keyword] < 0
+                ):
+                    raise InvalidModelError(f"{node_path}.{keyword} must be a non-negative integer")
+        elif expected == "array":
+            if "items" in node:
+                if not isinstance(node["items"], Mapping):
+                    raise InvalidModelError(f"{node_path}.items must be a schema object")
+                visit(node["items"], f"{node_path}.items", depth + 1)
+            for keyword in ("minItems", "maxItems"):
+                if keyword in node and (
+                    isinstance(node[keyword], bool) or not isinstance(node[keyword], int)
+                    or node[keyword] < 0
+                ):
+                    raise InvalidModelError(f"{node_path}.{keyword} must be a non-negative integer")
+        elif expected == "string":
+            for keyword in ("minLength", "maxLength"):
+                if keyword in node and (
+                    isinstance(node[keyword], bool) or not isinstance(node[keyword], int)
+                    or node[keyword] < 0
+                ):
+                    raise InvalidModelError(f"{node_path}.{keyword} must be a non-negative integer")
+        elif expected in {"integer", "number"}:
+            for keyword in ("minimum", "maximum"):
+                if keyword in node and (
+                    isinstance(node[keyword], bool)
+                    or not isinstance(node[keyword], (int, float))
+                    or not isfinite(float(node[keyword]))
+                ):
+                    raise InvalidModelError(f"{node_path}.{keyword} must be a finite number")
+        for low, high in (
+            ("minItems", "maxItems"), ("minProperties", "maxProperties"),
+            ("minLength", "maxLength"),
+        ):
+            if low in node and high in node and node[low] > node[high]:
+                raise InvalidModelError(f"{node_path}.{low} cannot exceed {high}")
+        if "minimum" in node and "maximum" in node and node["minimum"] > node["maximum"]:
+            raise InvalidModelError(f"{node_path}.minimum cannot exceed maximum")
+
+    visit(schema, path, 0)
+
+
 def _require_identifier(value: str, label: str) -> None:
     if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
         raise InvalidModelError(f"{label} must be a non-empty stable lowercase identifier")
@@ -92,6 +185,7 @@ class ModuleOperation:
                 raise InvalidModelError(
                     "input_schema x-schema-version must match input_schema_version"
                 )
+            _validate_schema_definition(frozen_input_schema, "input_schema")
             object.__setattr__(self, "input_schema", frozen_input_schema)
         if self.output_schema is not None:
             if not isinstance(self.output_schema, Mapping):
@@ -103,6 +197,7 @@ class ModuleOperation:
                 raise InvalidModelError(
                     "output_schema x-schema-version must match output_schema_version"
                 )
+            _validate_schema_definition(frozen_schema, "output_schema")
             object.__setattr__(self, "output_schema", frozen_schema)
 
     def to_dict(self) -> dict[str, Any]:
