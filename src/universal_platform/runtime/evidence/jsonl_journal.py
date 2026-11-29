@@ -10,7 +10,6 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from types import MappingProxyType
 from uuid import uuid4
 
 
@@ -34,12 +33,54 @@ def _reject_nonstandard_json_constant(value: str):
     raise ValueError(f"journal record contains non-standard JSON constant: {value}")
 
 
+class _FrozenDict(dict):
+    """A dict-compatible immutable container for verified JSON snapshots."""
+
+    def __init__(self, values=()):
+        dict.__init__(self, values)
+
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("verified journal snapshots are immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    clear = _immutable
+    pop = _immutable
+    popitem = _immutable
+    setdefault = _immutable
+    update = _immutable
+    __ior__ = _immutable
+
+
+class _FrozenList(list):
+    """A list-compatible immutable container for verified JSON snapshots."""
+
+    def __init__(self, values=()):
+        list.__init__(self, values)
+
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("verified journal snapshots are immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    append = _immutable
+    clear = _immutable
+    extend = _immutable
+    insert = _immutable
+    pop = _immutable
+    remove = _immutable
+    reverse = _immutable
+    sort = _immutable
+    __iadd__ = _immutable
+    __imul__ = _immutable
+
+
 def _freeze_json_value(value: object) -> object:
-    """Recursively freeze JSON containers for read-only transaction callbacks."""
+    """Recursively freeze JSON containers while preserving their JSON types."""
     if isinstance(value, dict):
-        return MappingProxyType({key: _freeze_json_value(item) for key, item in value.items()})
+        return _FrozenDict((key, _freeze_json_value(item)) for key, item in value.items())
     if isinstance(value, list):
-        return tuple(_freeze_json_value(item) for item in value)
+        return _FrozenList(_freeze_json_value(item) for item in value)
     return value
 
 
