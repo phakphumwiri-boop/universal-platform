@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -121,3 +122,32 @@ def test_finding_ids_and_order_are_stable_for_equivalent_input_order():
     first = check_electrical_rules(SchematicModel((a, b), nets))
     second = check_electrical_rules(SchematicModel((b, a), tuple(reversed(nets))))
     assert json.dumps(first.to_dict(), sort_keys=True) == json.dumps(second.to_dict(), sort_keys=True)
+
+
+def test_erc_result_rejects_incomplete_duplicate_or_overlapping_rule_coverage():
+    model = SchematicModel(
+        (component("component.u1", "U1", pin("u1", "u1.in", "1", PinElectricalType.INPUT)),),
+        (),
+    )
+    result = check_electrical_rules(model)
+
+    with pytest.raises(InvalidModelError, match="complete ruleset"):
+        replace(result, evaluated_rule_ids=result.evaluated_rule_ids[:-1])
+    with pytest.raises(InvalidModelError, match="unique"):
+        replace(result, evaluated_rule_ids=result.evaluated_rule_ids + (result.evaluated_rule_ids[0],))
+    with pytest.raises(InvalidModelError, match="both evaluated and skipped"):
+        replace(result, skipped_rule_ids=(result.evaluated_rule_ids[0],))
+
+
+def test_erc_result_rejects_unknown_finding_rule_and_malformed_digest():
+    model = SchematicModel(
+        (component("component.u1", "U1", pin("u1", "u1.in", "1", PinElectricalType.INPUT)),),
+        (),
+    )
+    result = check_electrical_rules(model)
+    finding = replace(result.findings[0], rule_id="ERC-UNKNOWN-999")
+
+    with pytest.raises(InvalidModelError, match="evaluated rule"):
+        replace(result, findings=(finding,))
+    with pytest.raises(InvalidModelError, match="SHA-256"):
+        replace(result, input_sha256=None)
