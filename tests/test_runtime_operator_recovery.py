@@ -128,6 +128,12 @@ def test_operator_cannot_override_trusted_recovery_clock(tmp_path):
             object(),
             now=fixed_now + timedelta(days=365),
         )
+    with pytest.raises(OperatorAuthorizationError, match="stale"):
+        service.recover(
+            lease.lease_id,
+            "trusted clock must reject stale authentication",
+            object(),
+        )
 
     assert inspector.calls == 0
     assert allocator.active_leases() == (lease,)
