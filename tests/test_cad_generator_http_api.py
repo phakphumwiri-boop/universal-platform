@@ -137,6 +137,47 @@ def test_request_id_is_propagated_and_invalid_values_are_replaced(api):
         assert payload["request_id"] == generated
 
 
+def test_request_id_is_preserved_across_unauthorized_error_and_audit(api):
+    base, audit, _ = api
+    supplied = "calendar-error-123"
+
+    request = Request(
+        base + "/v1/modules",
+        headers={
+            "Origin": base,
+            "X-Request-ID": supplied,
+        },
+    )
+    with pytest.raises(HTTPError) as raised:
+        urlopen(request, timeout=3)
+
+    response = raised.value
+    payload = json.loads(response.read())
+    assert response.code == 401
+    assert payload["error"] == {
+        "code": "UNAUTHORIZED",
+        "message": "A valid bearer token is required",
+    }
+    assert payload["request_id"] == supplied
+    assert response.headers["X-Request-ID"] == supplied
+    assert audit.verify()
+
+    import sqlite3
+
+    with sqlite3.connect(audit.database_path) as connection:
+        records = connection.execute(
+            "SELECT event_json FROM cad_api_audit ORDER BY sequence"
+        ).fetchall()
+    events = [json.loads(row[0]) for row in records]
+    assert [event["event"] for event in events] == [
+        "REQUEST_RECEIVED",
+        "REQUEST_COMPLETED",
+    ]
+    assert all(event["request_id"] == supplied for event in events)
+    assert events[-1]["status"] == 401
+    assert events[-1]["outcome"] == "UNAUTHORIZED"
+
+
 def test_local_authoring_ui_is_served_same_origin_without_exposing_cors(api):
     base, audit, _ = api
     with urlopen(base + "/", timeout=3) as response:
