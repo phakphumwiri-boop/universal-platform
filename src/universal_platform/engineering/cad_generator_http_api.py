@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
+from math import isfinite
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import RLock
@@ -981,8 +982,14 @@ def create_cad_generator_http_server(
         raise ValueError("port must be an integer from 0 to 65535")
     if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int) or not 1 <= max_request_bytes <= 16_777_216:
         raise ValueError("max_request_bytes must be between 1 and 16777216")
-    if isinstance(request_timeout_seconds, bool) or not isinstance(request_timeout_seconds, (int, float)) or request_timeout_seconds <= 0 or request_timeout_seconds > 30:
-        raise ValueError("request_timeout_seconds must be greater than 0 and at most 30")
+    if (
+        isinstance(request_timeout_seconds, bool)
+        or not isinstance(request_timeout_seconds, (int, float))
+        or not isfinite(request_timeout_seconds)
+        or request_timeout_seconds <= 0
+        or request_timeout_seconds > 30
+    ):
+        raise ValueError("request_timeout_seconds must be finite, greater than 0 and at most 30")
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,

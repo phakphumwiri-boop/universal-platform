@@ -569,6 +569,21 @@ def test_http_api_rejects_unsafe_bind_and_weak_credentials(tmp_path):
             service, audit_log=audit, bearer_token=TOKEN, port=65536
         )
 
+@pytest.mark.parametrize("timeout", (float("nan"), float("inf"), float("-inf"), 0, -1, True))
+def test_http_api_rejects_non_finite_or_invalid_request_timeouts(tmp_path, timeout):
+    service = CADGeneratorService(
+        SQLiteFeatureHistoryStore(tmp_path / "source.sqlite3"),
+        SQLiteFeatureArtifactCache(tmp_path / "artifacts.sqlite3"),
+    )
+    audit = SQLiteCADAPIAuditLog(tmp_path / "audit.sqlite3")
+    with pytest.raises(ValueError, match="request_timeout_seconds"):
+        create_cad_generator_http_server(
+            service,
+            audit_log=audit,
+            bearer_token=TOKEN,
+            request_timeout_seconds=timeout,
+        )
+
 
 def test_api_audit_chain_detects_modified_records(tmp_path):
     audit_path = tmp_path / "audit.sqlite3"
