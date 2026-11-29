@@ -115,6 +115,10 @@ class AtomicSnapshotStore:
             os.fsync(descriptor)
         except BaseException:
             os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
             raise
         else:
             os.close(descriptor)
