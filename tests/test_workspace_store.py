@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
 
 import pytest
 
@@ -168,3 +169,24 @@ def test_workspace_list_page_reports_exact_continuation_at_page_boundary(tmp_pat
     assert second_has_more is False
     assert empty == ()
     assert empty_has_more is False
+
+
+@pytest.mark.parametrize(
+    "corrupt_metadata",
+    ['{"value":NaN}', '{"value":1,"value":2}', '{ "value": 1 }'],
+)
+def test_workspace_rejects_noncanonical_or_invalid_persisted_metadata(
+    corrupt_metadata, tmp_path
+):
+    database = tmp_path / "workspaces.sqlite3"
+    store = SQLiteWorkspaceStore(database)
+    created = store.create("Integrity check", metadata={"value": 1})
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE workspaces SET metadata_json = ? WHERE workspace_id = ?",
+            (corrupt_metadata, created.workspace_id),
+        )
+
+    with pytest.raises(WorkspaceStoreIntegrityError):
+        SQLiteWorkspaceStore(database).get(created.workspace_id)
