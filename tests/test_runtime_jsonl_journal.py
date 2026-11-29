@@ -72,7 +72,7 @@ def test_jsonl_hash_chain_journal_rejects_incomplete_tail_and_tampering(tmp_path
 def test_jsonl_hash_chain_journal_rejects_noncanonical_chained_json(tmp_path, mutate):
     journal = JsonlHashChainJournal(tmp_path)
     journal.append({"event_type": "LEASE_ACQUIRED", "lease_id": "lease-1"})
-    original = journal.path.read_bytes().rstrip(b"\\n")
+    original = journal.path.read_bytes().rstrip(b"\n")
     if mutate == "duplicate-key":
         altered = original.replace(
             b'{"event_type":',
@@ -82,7 +82,7 @@ def test_jsonl_hash_chain_journal_rejects_noncanonical_chained_json(tmp_path, mu
     else:
         altered = original.replace(b'","', b'", "', 1)
     assert altered != original
-    journal.path.write_bytes(altered + b"\\n")
+    journal.path.write_bytes(altered + b"\n")
     with pytest.raises(ValueError, match="canonical JSON"):
         journal.verify()
 
