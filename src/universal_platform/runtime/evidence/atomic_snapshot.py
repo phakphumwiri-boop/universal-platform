@@ -75,7 +75,7 @@ class AtomicSnapshotStore:
             raise ValueError("snapshot covered_head_hash must be hexadecimal") from exc
         created_at_value = snapshot["snapshot_created_at"]
         if not isinstance(created_at_value, str):
-            raise ValueError("snapshot_created_at must be a timezone-aware ISO timestamp")
+            raise TypeError("snapshot_created_at must be a timezone-aware ISO timestamp")
         try:
             created_at = datetime.fromisoformat(created_at_value)
         except ValueError as exc:
@@ -83,7 +83,7 @@ class AtomicSnapshotStore:
         if created_at.tzinfo is None or created_at.utcoffset() is None:
             raise ValueError("snapshot_created_at must be a timezone-aware ISO timestamp")
         if not isinstance(snapshot["active_leases"], list) or not isinstance(snapshot["quarantined_leases"], list):
-            raise ValueError("snapshot lease collections must be arrays")
+            raise TypeError("snapshot lease collections must be arrays")
         active_ids = [item.get("lease_id") for item in snapshot["active_leases"] if isinstance(item, dict)]
         quarantined_ids = [item.get("lease_id") for item in snapshot["quarantined_leases"] if isinstance(item, dict)]
         if len(active_ids) != len(snapshot["active_leases"]) or len(quarantined_ids) != len(snapshot["quarantined_leases"]):
@@ -175,7 +175,7 @@ class AtomicSnapshotStore:
             raise ValueError("checkpoint snapshot is not canonical JSON")
         snapshot = envelope["snapshot"]
         if not isinstance(snapshot, dict):
-            raise ValueError("checkpoint snapshot payload is invalid")
+            raise TypeError("checkpoint snapshot payload is invalid")
         digest = hashlib.sha256(self._canonical(snapshot)).hexdigest()
         if (
             envelope["snapshot_sha256"] != digest

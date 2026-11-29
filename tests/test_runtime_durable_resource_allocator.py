@@ -266,7 +266,7 @@ def test_durable_state_checkpoint_preserves_active_and_quarantined_leases(tmp_pa
     assert checkpoint["event_type"] == "LEASE_STATE_CHECKPOINT"
     assert checkpoint["covered_sequence"] == checkpoint["sequence"] - 1
     assert checkpoint["covered_head_hash"] == checkpoint["previous_hash"]
-    assert len(checkpoint["active_leases"]) == 2
+    assert [item["lease_id"] for item in checkpoint["active_leases"]] == [ordinary.lease_id]
     assert checkpoint["quarantined_leases"] == [
         {"lease_id": worker.lease_id, "reason": "termination evidence unavailable"}
     ]

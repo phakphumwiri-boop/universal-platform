@@ -588,7 +588,13 @@ class DurableResourceAllocator:
                 raise ValueError("durable resource pool has no initialization event")
             state, quarantined = self._replay(records)
             previous = records[-1]
-            active_leases = [self._lease_payload(state[key]) for key in sorted(state)]
+            # Quarantined leases remain allocated, but are represented only in
+            # the quarantine collection so the checkpoint sets are disjoint.
+            active_leases = [
+                self._lease_payload(state[key])
+                for key in sorted(state)
+                if key not in quarantined
+            ]
             quarantined_leases = [
                 {"lease_id": key, "reason": quarantined[key]}
                 for key in sorted(quarantined)
@@ -795,7 +801,15 @@ class DurableResourceAllocator:
                 del quarantined[lease_id]
             elif event_type == "LEASE_STATE_CHECKPOINT":
                 previous = records[index - 1]
-                active_leases = [self._lease_payload(state[key]) for key in sorted(state)]
+                snapshot_filename = record.get("snapshot_filename")
+                # The original in-chain-only format duplicated quarantined
+                # leases in active_leases. New persisted snapshots keep the
+                # two collections disjoint while retaining the lease in state.
+                active_leases = [
+                    self._lease_payload(state[key])
+                    for key in sorted(state)
+                    if snapshot_filename is None or key not in quarantined
+                ]
                 quarantined_leases = [
                     {"lease_id": key, "reason": quarantined[key]}
                     for key in sorted(quarantined)
@@ -817,7 +831,6 @@ class DurableResourceAllocator:
                     or record.get("quarantined_leases") != quarantined_leases
                 ):
                     raise ValueError("durable journal state checkpoint is invalid")
-                snapshot_filename = record.get("snapshot_filename")
                 if snapshot_filename is None:
                     # Backward compatibility for the original in-chain-only checkpoint.
                     legacy_digest = hashlib.sha256(
