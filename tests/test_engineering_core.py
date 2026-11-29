@@ -220,3 +220,11 @@ def test_constraint_evaluation_preserves_unknown_and_dimension_fail_closed_resul
     results = evaluate_constraints({"mass": Quantity.of(0.5, "kg")}, [maximum, mass])
 
     assert [item.status for item in results] == ["UNKNOWN", "PASS"]
+
+
+def test_quantity_rejects_non_quantity_addition_and_subtraction():
+    quantity = Quantity.of(1, "m")
+    with pytest.raises(EngineeringError):
+        _ = quantity + 1
+    with pytest.raises(EngineeringError):
+        _ = quantity - "1"
