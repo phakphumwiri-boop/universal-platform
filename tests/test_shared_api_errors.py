@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import math
 import unittest
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
-from pathlib import Path
 
 from universal_platform.engineering.shared_api_errors import create_error_envelope
 

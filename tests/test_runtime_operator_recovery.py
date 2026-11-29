@@ -1,8 +1,8 @@
-from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -310,7 +310,9 @@ def test_concurrent_operator_recovery_appends_at_most_one_force_release(tmp_path
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux live worker recovery E2E")
 def test_live_linux_worker_exit_is_verified_before_durable_operator_release(tmp_path):
     from universal_platform.runtime.process_identity import capture_process_identity
-    from universal_platform.runtime.process_reconciliation import ProcessIdentityInspector
+    from universal_platform.runtime.process_reconciliation import (
+        ProcessIdentityInspector,
+    )
 
     process = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(60)"],
@@ -383,7 +385,9 @@ def test_live_linux_worker_exit_is_verified_before_durable_operator_release(tmp_
 @pytest.mark.skipif(os.name != "nt", reason="Windows live Job Object recovery E2E")
 def test_live_windows_worker_job_exit_is_verified_before_durable_operator_release(tmp_path):
     from universal_platform.runtime.process_identity import capture_process_identity
-    from universal_platform.runtime.process_reconciliation import ProcessIdentityInspector
+    from universal_platform.runtime.process_reconciliation import (
+        ProcessIdentityInspector,
+    )
     from universal_platform.runtime.windows_job import WindowsJob
 
     job = WindowsJob()

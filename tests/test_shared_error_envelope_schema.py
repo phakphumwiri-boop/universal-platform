@@ -6,7 +6,6 @@ import re
 import unittest
 from pathlib import Path
 
-
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[1]
     / "schemas"

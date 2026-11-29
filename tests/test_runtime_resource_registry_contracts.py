@@ -4,7 +4,10 @@ from datetime import UTC, datetime
 import pytest
 
 from universal_platform.runtime.resources.models import (
-    ResourceMetric, ResourceRecord, ResourceSnapshot, ResourceState,
+    ResourceMetric,
+    ResourceRecord,
+    ResourceSnapshot,
+    ResourceState,
 )
 from universal_platform.runtime.resources.registry import ResourceRegistry
 

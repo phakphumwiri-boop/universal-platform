@@ -2,9 +2,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-
 import pytest
+from jsonschema import Draft202012Validator
 
 from universal_platform.engineering.errors import InvalidModelError
 from universal_platform.hardware.erc import (
