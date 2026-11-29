@@ -3,6 +3,8 @@
 
 # Documentation Index
 
+- [Continuous Repository Execution](docs/execution/CONTINUOUS_REPOSITORY_EXECUTION.md) — live work ledger, eight delivery workstreams, acceptance rules and the complete Markdown inventory at its pinned baseline.
+
 **Historical repository reconciliation (baseline 2026-11-22):** `main` is `87c19a9752e43ea051dac0aa302fb85323d130ce`; PRs #271–#277 merged; 0 open PRs at baseline. PR #276 and #277 exact post-merge CI PASS. Tracked generated Python cache paths: 0. Main branch protection remains disabled. WP-09G-E code candidate is integrated but real host authentication/authorization and Control Center/API integration remain required; WP-15C shell merged while WP-15B owner acceptance and WP-15D–J remain open. See [Post-PR #277 Audit](docs/audit/REPOSITORY_AUDIT_2026-11-22_POST_PR277.md).
 
 **Repository:** `phakphum12345/universal-platform`  
