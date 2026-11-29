@@ -18,6 +18,14 @@
 | 13–14 | Security / Final verification | PARTIAL / INCOMPLETE | Enforced branch rules, security review, supported-platform matrix and release gates |
 | 15 | Unified Control Center | PARTIAL | WP-15A inventory, WP-15B draft, WP-15C shell, WP-15D workspace/status and WP-15E catalogue integrated; WP-15F–J remain open |
 
+## Candidate branch delta — 2026-11-29 (not integrated)
+
+Candidate branch `feat/shared-error-envelope-contract`, exact HEAD `503f15df64484a7ff1637df21d17bfecb63af24f`, has passing Engineering Core, Cross-Shell and Repository Quality/Dependency Security workflows. This evidence does not change the `main` baseline above.
+
+- WP-09: authenticated, evidence-bound operator recovery and durable force-release audit are implemented and tested on the candidate branch (RT-006). Production host identity/authorization adapter integration, deployment acceptance and the remaining journal lifecycle/isolation work are still open.
+- WP-13: branch-push Ruff and `pip-audit` gates pass on the candidate branch. Type checking, source security analysis and enforced GitHub required checks/branch protection remain open.
+- WP-14: remains INCOMPLETE. Passing these workflows is not repository-wide product acceptance.
+
 ## Historical work-package reconciliation — 2026-11-22 (superseded)
 
 **Main baseline:** `9dbc354596896614bfe63066afdfbdebd9071151`. PRs #271–#274 merged; open PRs: 0. Exact post-merge checks: Repository Quality, Workflow Sanity, Python Tests and Windows Process Supervisor PASS. Chromium E2E retry on this SHA: CAD Generator 9/9 and Control Center 4/4 PASS after initial 1/9 failure; initial cause UNKNOWN. Main branch protection is disabled. 223 tracked generated Python cache entries require cleanup.
