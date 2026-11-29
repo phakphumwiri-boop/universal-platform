@@ -248,3 +248,5 @@ The following is the complete tracked Markdown path inventory at the execution b
 - Baseline inventory created from the recursive Git tree at `17c0a236872fdfd5e408cb92fac7be004d263673`.
 - PR #2 merged to `main` as `f30c10045f8a08f9de42c98434aaf5f0153a9435`; exact PR-head Python, browser E2E, Windows supervisor, workflow sanity, repository quality and Linux/Windows shell checks passed.
 - Durable storage implementation slice adds `LEASE_STATE_CHECKPOINT` with strict replay validation on `feat/durable-journal-checkpoint-rotation`; CI evidence is pending.
+- Added `docs/runtime/DURABLE_JOURNAL_SEGMENT_FORMAT.md` and `docs/testing/DURABLE_JOURNAL_FAILURE_INJECTION_MATRIX.md` on the existing feature branch. These specify missing rotation/retention design and executable acceptance coverage; they do not claim those capabilities are implemented.
+- Audited `DOCUMENTATION_INDEX.md`: 206 relative links resolve against the main tree; the 200-path baseline Markdown inventory has no missing paths. New documents are intentionally outside the pinned historical baseline inventory.
