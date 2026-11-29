@@ -198,6 +198,9 @@ def test_workspace_record_rejects_invalid_fields_and_defensively_copies_metadata
 
     store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
     created = store.create("Defensive", metadata={"nested": {"items": [1, 2]}})
+    exposed = created.metadata
+    exposed["nested"]["items"].append(4)
+    assert created.metadata == {"nested": {"items": [1, 2]}}
     exported = created.to_dict()
     exported["metadata"]["nested"]["items"].append(3)
     assert store.get(created.workspace_id).metadata == {"nested": {"items": [1, 2]}}

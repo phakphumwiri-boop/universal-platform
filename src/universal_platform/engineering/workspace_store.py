@@ -73,6 +73,12 @@ class WorkspaceRecord:
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid workspace record: {exc}") from exc
 
+    def __getattribute__(self, name: str) -> Any:
+        value = object.__getattribute__(self, name)
+        if name == "metadata":
+            return deepcopy(value)
+        return value
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "workspace_id": self.workspace_id,
