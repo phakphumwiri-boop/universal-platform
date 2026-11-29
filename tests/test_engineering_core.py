@@ -162,3 +162,23 @@ def test_quantity_scalar_arithmetic_rejects_ambiguous_or_nonfinite_values(scalar
 def test_quantity_rejects_unrepresentable_direct_snapshot_value():
     with pytest.raises(EngineeringError):
         Quantity(10**400, (1, 0, 0, 0, 0), "m")
+
+
+@pytest.mark.parametrize("bad_value", [True, "1", 10**400, float("nan"), float("inf")])
+def test_linear_solver_rejects_malformed_matrix_and_rhs_values(bad_value):
+    with pytest.raises(SolverError):
+        solve_linear([[bad_value]], [1])
+    with pytest.raises(SolverError):
+        solve_linear([[1]], [bad_value])
+
+
+@pytest.mark.parametrize("bad_tolerance", [True, "1e-12", 10**400, 0, -1, float("nan")])
+def test_linear_solver_rejects_malformed_tolerance(bad_tolerance):
+    with pytest.raises(SolverError):
+        solve_linear([[1]], [1], tolerance=bad_tolerance)
+
+
+def test_linear_solver_accepts_immutable_numeric_sequences():
+    result = solve_linear(((2.0, 0.0), (0.0, 4.0)), (4.0, 8.0))
+    assert result.solution == pytest.approx((2.0, 2.0))
+    assert result.residual_inf == pytest.approx(0.0)
