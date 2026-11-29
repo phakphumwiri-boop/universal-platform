@@ -31,11 +31,17 @@ class ResourceHealthRule:
     severity: str = "WARNING"
 
     def __post_init__(self) -> None:
-        if not self.metric_name.strip() or not self.unit.strip():
-            raise ValueError("metric_name and unit must be non-empty")
+        if not isinstance(self.metric_name, str) or not self.metric_name.strip():
+            raise ValueError("metric_name must be a non-empty string")
+        if not isinstance(self.unit, str) or not self.unit.strip():
+            raise ValueError("unit must be a non-empty string")
         if not isinstance(self.comparison, ThresholdComparison):
             raise ValueError("comparison must be a ThresholdComparison")  # noqa: TRY004
-        if isinstance(self.threshold, bool) or not isinstance(self.threshold, (int, float)) or not isfinite(self.threshold):
+        if (
+            isinstance(self.threshold, bool)
+            or not isinstance(self.threshold, (int, float))
+            or not isfinite(float(self.threshold))
+        ):
             raise ValueError("threshold must be finite")
         if not isinstance(self.severity, str) or self.severity not in {"WARNING", "CRITICAL"}:
             raise ValueError("severity must be WARNING or CRITICAL")
