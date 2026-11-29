@@ -38,7 +38,6 @@ from .workspace_store import (
     WorkspaceRevisionConflict,
     WorkspaceStoreIntegrityError,
 )
-from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 
 _HISTORY_ID = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
 _REQUEST_ID = REQUEST_ID_PATTERN
