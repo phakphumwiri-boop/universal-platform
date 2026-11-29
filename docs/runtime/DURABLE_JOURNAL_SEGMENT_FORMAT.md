@@ -28,7 +28,7 @@ A committed checkpoint snapshot must contain at least:
 
 The active and quarantined sets must be disjoint and deterministic. Every lease must retain all fields needed to reconstruct allocation accounting and worker identity. A supervised-worker lease must remain non-expiring and must retain host/worker identity. A checkpoint must not turn UNKNOWN liveness into release evidence.
 
-The current checkpoint event does not yet include the pinned capacity payload/fingerprint or an independently persisted snapshot. Those are explicit implementation gaps; do not treat the existing event as satisfying this complete snapshot schema.
+The allocator now writes a content-addressed immutable snapshot generation through `AtomicSnapshotStore` before appending its `LEASE_STATE_CHECKPOINT` event. The snapshot includes pinned capacity and fingerprint, active and quarantined leases, covered sequence/head and a timezone-aware creation timestamp. The event references the snapshot filename and digest; replay reads the referenced file and fails closed if it is missing, altered or inconsistent. The older in-chain-only checkpoint form remains readable for compatibility. This is **atomic snapshot persistence only**: the allocator still retains and replays the complete single-file journal; segment rotation, compaction, archive retention and active-segment manifests are not implemented.
 
 ## 3. Segment anchor
 
