@@ -234,6 +234,23 @@ class SQLiteWorkspaceStore:
             ).fetchall()
         return tuple(self._decode(row) for row in rows)
 
+    def list_page(
+        self, *, limit: int = 100, offset: int = 0
+    ) -> tuple[tuple[WorkspaceRecord, ...], bool]:
+        """Return one stable page and an exact has-more flag from one SQL read."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be an integer from 1 through 500")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 1_000_000:
+            raise ValueError("offset must be an integer from 0 through 1000000")
+        with self._lock, closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM workspaces "
+                "ORDER BY updated_at DESC, workspace_id LIMIT ? OFFSET ?",
+                (limit + 1, offset),
+            ).fetchall()
+        has_more = len(rows) > limit
+        return tuple(self._decode(row) for row in rows[:limit]), has_more
+
     def update(
         self,
         workspace_id: str,
