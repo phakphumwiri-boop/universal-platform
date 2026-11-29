@@ -151,3 +151,20 @@ def test_newer_workspace_schema_fails_closed(tmp_path):
 
     with pytest.raises(WorkspaceStoreIntegrityError):
         SQLiteWorkspaceStore(database)
+
+
+def test_workspace_list_page_reports_exact_continuation_at_page_boundary(tmp_path):
+    store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
+    for index in range(4):
+        store.create(f"Workspace {index}")
+
+    first, first_has_more = store.list_page(limit=2, offset=0)
+    second, second_has_more = store.list_page(limit=2, offset=2)
+    empty, empty_has_more = store.list_page(limit=2, offset=4)
+
+    assert len(first) == 2
+    assert first_has_more is True
+    assert len(second) == 2
+    assert second_has_more is False
+    assert empty == ()
+    assert empty_has_more is False
