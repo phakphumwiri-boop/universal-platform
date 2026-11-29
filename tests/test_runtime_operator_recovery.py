@@ -255,3 +255,136 @@ def test_concurrent_operator_recovery_appends_at_most_one_force_release(tmp_path
         if record["event_type"] == "LEASE_FORCE_RELEASED"
     ]
     assert len(events) == 1
+
+
+@pytest.mark.skipif(__import__("sys").platform != "linux", reason="Linux live worker recovery E2E")
+def test_live_linux_worker_exit_is_verified_before_durable_operator_release(tmp_path):
+    import subprocess
+    import sys
+
+    from universal_platform.runtime.process_identity import capture_process_identity
+    from universal_platform.runtime.process_reconciliation import ProcessIdentityInspector
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        identity = capture_process_identity(
+            process,
+            worker_id="live-linux-worker",
+            host_instance_id="live-linux-host",
+        )
+        allocator = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-linux-operator-recovery"
+        )
+        lease = allocator.allocate_worker(
+            "runtime",
+            (ResourceMetric("cpu.cores", 1, "cores"),),
+            host_instance_id=identity.host_instance_id,
+            worker_id=identity.worker_id,
+        )
+        lease = allocator.bind_process_identity(lease.lease_id, identity)
+        allocator.quarantine(lease.lease_id, "live worker exit awaits operator reconciliation")
+
+        inspector = ProcessIdentityInspector()
+        assert inspector.inspect(identity).status is ProcessLiveness.PRESENT
+        process.terminate()
+        process.wait(timeout=10)
+        assert inspector.inspect(identity).status is ProcessLiveness.ABSENT
+
+        result = service_for(
+            allocator, inspector, StaticAuthorizer()
+        ).recover(lease.lease_id, "verified live Linux worker process-group exit", object())
+
+        assert result.status is ProcessLiveness.ABSENT
+        assert result.action == "released"
+        assert result.audit_reference
+        assert allocator.active_leases() == ()
+        assert allocator.quarantined_leases() == ()
+        restarted = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-linux-operator-recovery"
+        )
+        assert restarted.active_leases() == ()
+        assert restarted.quarantined_leases() == ()
+        assert any(
+            record["event_type"] == "LEASE_FORCE_RELEASED"
+            and record["record_hash"] == result.audit_reference
+            for record in restarted._journal.read_all()
+        )
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows live Job Object recovery E2E")
+def test_live_windows_worker_job_exit_is_verified_before_durable_operator_release(tmp_path):
+    import subprocess
+    import sys
+
+    from universal_platform.runtime.process_identity import capture_process_identity
+    from universal_platform.runtime.process_reconciliation import ProcessIdentityInspector
+    from universal_platform.runtime.windows_job import WindowsJob
+
+    job = WindowsJob()
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000004,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        job.assign_suspended(process)
+        identity = capture_process_identity(
+            process,
+            worker_id="live-windows-worker",
+            host_instance_id="live-windows-host",
+            job_object_id=job.object_id,
+        )
+        allocator = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-windows-operator-recovery"
+        )
+        lease = allocator.allocate_worker(
+            "runtime",
+            (ResourceMetric("cpu.cores", 1, "cores"),),
+            host_instance_id=identity.host_instance_id,
+            worker_id=identity.worker_id,
+        )
+        lease = allocator.bind_process_identity(lease.lease_id, identity)
+        allocator.quarantine(lease.lease_id, "live worker Job Object exit awaits reconciliation")
+
+        inspector = ProcessIdentityInspector()
+        assert inspector.inspect(identity).status is ProcessLiveness.PRESENT
+        job.terminate()
+        process.wait(timeout=10)
+        assert inspector.inspect(identity).status is ProcessLiveness.ABSENT
+
+        result = service_for(
+            allocator, inspector, StaticAuthorizer()
+        ).recover(lease.lease_id, "verified live Windows Job Object exit", object())
+
+        assert result.status is ProcessLiveness.ABSENT
+        assert result.action == "released"
+        assert result.audit_reference
+        assert allocator.active_leases() == ()
+        assert allocator.quarantined_leases() == ()
+        restarted = DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="live-windows-operator-recovery"
+        )
+        assert restarted.active_leases() == ()
+        assert restarted.quarantined_leases() == ()
+        assert any(
+            record["event_type"] == "LEASE_FORCE_RELEASED"
+            and record["record_hash"] == result.audit_reference
+            for record in restarted._journal.read_all()
+        )
+    finally:
+        if process.poll() is None:
+            job.terminate()
+            process.wait(timeout=10)
+        job.close()
