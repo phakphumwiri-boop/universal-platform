@@ -182,3 +182,41 @@ def test_linear_solver_accepts_immutable_numeric_sequences():
     result = solve_linear(((2.0, 0.0), (0.0, 4.0)), (4.0, 8.0))
     assert result.solution == pytest.approx((2.0, 2.0))
     assert result.residual_inf == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Constraint("", "length", ConstraintKind.MAXIMUM, Quantity.of(1, "m")),
+        lambda: Constraint("c", "", ConstraintKind.MAXIMUM, Quantity.of(1, "m")),
+        lambda: Constraint("c", "length", "MAXIMUM", Quantity.of(1, "m")),
+        lambda: Constraint("c", "length", ConstraintKind.MAXIMUM, 1),
+        lambda: Constraint("c", "length", ConstraintKind.MAXIMUM, Quantity.of(1, "m"), hard=1),
+    ],
+)
+def test_constraint_rejects_malformed_contract_fields(factory):
+    with pytest.raises(InvalidModelError):
+        factory()
+
+
+@pytest.mark.parametrize("tolerance", [True, "1e-9", -1, 10**400, float("nan")])
+def test_constraint_evaluation_rejects_invalid_tolerance(tolerance):
+    constraint = Constraint("c.length", "length", ConstraintKind.MAXIMUM, Quantity.of(1, "m"))
+    with pytest.raises(InvalidModelError):
+        evaluate_constraints({"length": Quantity.of(0.5, "m")}, [constraint], tolerance=tolerance)
+
+
+def test_constraint_evaluation_rejects_invalid_values_and_duplicate_ids():
+    constraint = Constraint("c.length", "length", ConstraintKind.MAXIMUM, Quantity.of(1, "m"))
+    with pytest.raises(InvalidModelError):
+        evaluate_constraints({"length": 1}, [constraint])
+    with pytest.raises(InvalidModelError):
+        evaluate_constraints({"length": Quantity.of(0.5, "m")}, [constraint, constraint])
+
+
+def test_constraint_evaluation_preserves_unknown_and_dimension_fail_closed_results():
+    maximum = Constraint("c.max", "length", ConstraintKind.MAXIMUM, Quantity.of(1, "m"))
+    mass = Constraint("c.mass", "mass", ConstraintKind.MAXIMUM, Quantity.of(1, "kg"))
+    results = evaluate_constraints({"mass": Quantity.of(0.5, "kg")}, [maximum, mass])
+
+    assert [item.status for item in results] == ["UNKNOWN", "PASS"]
