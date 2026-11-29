@@ -16,13 +16,14 @@
 ## Candidate branch evidence — 2026-11-29
 
 **Branch:** `feat/shared-error-envelope-contract`  
-**Exact inspected HEAD:** `503f15df64484a7ff1637df21d17bfecb63af24f`  
-**Exact-head CI:** Engineering Core PASS (Python tests, Windows Process Supervisor and Control Center Browser E2E); Cross-Shell PASS (Ubuntu bash/sh and Windows cmd/PowerShell); Repository Quality and Dependency Security PASS.  
+**Exact inspected HEAD:** `860d377bb1b55f33ec2f2fdfb70f0c064d187c3c`  
+**Exact-head CI:** Engineering Core run `46267560132` PASS (Python Tests, Windows Process Supervisor, Control Center Browser E2E and Workflow Sanity); Cross-Shell run `46267560072` PASS (Ubuntu bash/sh and Windows cmd/PowerShell, 4/4); Repository Quality and Dependency Security run `46267560135` PASS. All three runs target the exact same SHA.  
 **Integration boundary:** this is candidate-branch evidence only. No PR has been opened and none of these changes are claimed as integrated on `main`.
 
 - RT-006 is no longer “not implemented” on this candidate branch: `OperatorRecoveryService` performs host-adapter authentication/authorization, rejects stale authentication and stale/mismatched liveness evidence, requires fresh exact ABSENT evidence, and delegates durable audited force-release to `DurableResourceAllocator`. Tests cover denied/stale authorization, PRESENT/UNKNOWN retention, inspection errors, durable audit failure, concurrent recovery and live OS-specific recovery paths. Production host identity/authorization adapter wiring and owner acceptance remain OPEN.
 - RT-009 is PARTIAL on this candidate branch: `.github/workflows/repository-quality.yml` runs Ruff and `pip-audit` on branch pushes, and the exact-head workflow passed. Repository-wide type checking, source security analysis and enforced required checks/branch rules remain OPEN.
 - RT-007 remains OPEN: bounded journal rotation/checkpoint anchoring has not been implemented or accepted.
+- API error envelope validation is implemented in `src/universal_platform/engineering/shared_api_errors.py` and tested in `tests/test_shared_api_errors.py`. `details` is constrained to bounded JSON-compatible data; non-finite numbers and invalid object keys are rejected. This helper is not yet integrated into domain HTTP endpoints, so API-wide adoption and compatibility tests remain OPEN.
 
 ## Severity and state
 
