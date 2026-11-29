@@ -177,3 +177,53 @@ def test_jsonl_hash_chain_journal_transaction_callback_failure_appends_nothing(t
     with pytest.raises(RuntimeError, match="abort"):
         journal.append_transaction(lambda _records: (_ for _ in ()).throw(RuntimeError("abort")))
     assert journal.verify()[0] == 0
+
+
+def test_jsonl_hash_chain_journal_rolls_back_partial_transaction_write(tmp_path, monkeypatch):
+    import os
+
+    journal = JsonlHashChainJournal(tmp_path)
+    original = journal.append({"event_type": "BEFORE"})
+    original_bytes = journal.path.read_bytes()
+    real_write = os.write
+    calls = 0
+
+    def fail_after_short_write(descriptor, data):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return real_write(descriptor, data[: max(1, len(data) // 2)])
+        raise OSError("simulated disk write failure")
+
+    monkeypatch.setattr(os, "write", fail_after_short_write)
+    with pytest.raises(OSError, match="simulated disk write failure"):
+        journal.append({"event_type": "AFTER", "payload": "x" * 2048})
+
+    monkeypatch.setattr(os, "write", real_write)
+    assert journal.path.read_bytes() == original_bytes
+    assert journal.verify() == (1, 0, original["record_hash"])
+
+
+def test_jsonl_hash_chain_journal_rolls_back_when_fsync_fails(tmp_path, monkeypatch):
+    import os
+
+    journal = JsonlHashChainJournal(tmp_path)
+    original = journal.append({"event_type": "BEFORE"})
+    original_bytes = journal.path.read_bytes()
+    real_fsync = os.fsync
+    calls = 0
+
+    def fail_once(descriptor):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("simulated fsync failure")
+        return real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fail_once)
+    with pytest.raises(OSError, match="simulated fsync failure"):
+        journal.append({"event_type": "AFTER"})
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    assert journal.path.read_bytes() == original_bytes
+    assert journal.verify() == (1, 0, original["record_hash"])

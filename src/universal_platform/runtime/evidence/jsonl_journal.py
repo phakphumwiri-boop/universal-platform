@@ -115,12 +115,27 @@ class JsonlHashChainJournal:
                 if combined:
                     os.lseek(descriptor, 0, os.SEEK_END)
                     view = memoryview(combined)
-                    while view:
-                        written = os.write(descriptor, view)
-                        if written <= 0:
-                            raise OSError("incomplete journal transaction append")
-                        view = view[written:]
-                    os.fsync(descriptor)
+                    try:
+                        while view:
+                            written = os.write(descriptor, view)
+                            if written <= 0:
+                                raise OSError("incomplete journal transaction append")
+                            view = view[written:]
+                        os.fsync(descriptor)
+                    except BaseException:
+                        # A short write or failed fsync must not strand a partial
+                        # transaction that makes every later replay fail closed.
+                        # Restore the exact pre-transaction length while the
+                        # cross-process lock is still held, then make rollback
+                        # durable before propagating the original failure.
+                        try:
+                            os.ftruncate(descriptor, len(current))
+                            os.fsync(descriptor)
+                        except BaseException as rollback_error:
+                            raise OSError(
+                                "journal append failed and rollback could not be made durable"
+                            ) from rollback_error
+                        raise
                 return tuple(envelopes)
             finally:
                 os.close(descriptor)
