@@ -50,7 +50,7 @@ class ConstraintResult:
     def __post_init__(self) -> None:
         if not isinstance(self.constraint_id, str) or not self.constraint_id.strip():
             raise InvalidModelError("constraint result ID must be a non-empty string")
-        if self.status not in {"PASS", "FAIL", "UNKNOWN"}:
+        if not isinstance(self.status, str) or self.status not in {"PASS", "FAIL", "UNKNOWN"}:
             raise InvalidModelError("constraint result status is unsupported")
         if not isinstance(self.message, str) or not self.message.strip():
             raise InvalidModelError("constraint result message must be non-empty")
