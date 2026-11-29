@@ -112,6 +112,31 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
         details["nested"]["field"] = "changed"
         self.assertEqual(result["error"]["details"]["nested"]["field"], "name")
 
+    def test_rejects_unbounded_details_depth_size_and_item_counts(self) -> None:
+        too_deep: dict[str, object] = {}
+        current = too_deep
+        for _ in range(10):
+            child: dict[str, object] = {}
+            current["nested"] = child
+            current = child
+        cases = (
+            too_deep,
+            {"large": "x" * 16_385},
+            {"items": list(range(257))},
+            {1: "non-string key"},
+        )
+        for details in cases:
+            with self.subTest(details_type=type(details).__name__), self.assertRaises(ValueError):
+                create_error_envelope("INVALID_INPUT", "Safe message", details=details)
+
+    def test_accepts_details_at_documented_limits(self) -> None:
+        payload = create_error_envelope(
+            "INVALID_INPUT",
+            "Safe message",
+            details={"items": list(range(256)), "label": "x" * 4_096},
+        )
+        self.assertEqual(len(payload["error"]["details"]["items"]), 256)
+
 
 if __name__ == "__main__":
     unittest.main()
