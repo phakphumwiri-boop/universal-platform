@@ -92,7 +92,7 @@ class FeatureNode:
             )
         except (TypeError, ValueError) as exc:
             raise InvalidModelError(
-                "feature parameters_json must be a finite JSON object without duplicate keys"
+                "feature parameters_json must be valid JSON: expected a finite JSON object without duplicate keys"
             ) from exc
         object.__setattr__(self, "parameters_json", canonical)
 
