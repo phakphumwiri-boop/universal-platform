@@ -12,6 +12,10 @@ from threading import Lock
 from uuid import uuid4
 
 
+class _DuplicateJsonKeyError(ValueError):
+    """Raised when a JSON object repeats a key."""
+
+
 class JsonlHashChainJournal:
     """Durable append-only JSONL journal for versioned event dictionaries.
 
@@ -298,8 +302,23 @@ class JsonlHashChainJournal:
         for raw in data.splitlines():
             if len(raw) + 1 > self.max_record_bytes:
                 raise ValueError("journal record exceeds the configured byte limit")
+            def reject_duplicate_keys(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise _DuplicateJsonKeyError(
+                            f"journal record contains duplicate JSON key: {key!r}"
+                        )
+                    result[key] = value
+                return result
+
             try:
-                envelope = json.loads(raw.decode("utf-8"))
+                envelope = json.loads(
+                    raw.decode("utf-8"),
+                    object_pairs_hook=reject_duplicate_keys,
+                )
+            except _DuplicateJsonKeyError:
+                raise
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise ValueError("journal contains invalid JSON") from exc
             if not isinstance(envelope, dict):

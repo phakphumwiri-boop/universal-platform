@@ -227,3 +227,20 @@ def test_jsonl_hash_chain_journal_rolls_back_when_fsync_fails(tmp_path, monkeypa
     monkeypatch.setattr(os, "fsync", real_fsync)
     assert journal.path.read_bytes() == original_bytes
     assert journal.verify() == (1, 0, original["record_hash"])
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"event_type":"legacy","event_type":"tampered"}\\n',
+        b'{"outer":{"value":1,"value":2}}\\n',
+    ],
+)
+def test_jsonl_hash_chain_journal_rejects_duplicate_keys_in_legacy_records(
+    tmp_path, payload
+):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(payload)
+    journal = JsonlHashChainJournal(tmp_path, allow_legacy_prefix=True)
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        journal.verify()
