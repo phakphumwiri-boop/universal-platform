@@ -87,14 +87,28 @@ class ElectricalRuleCheckResult:
     def __post_init__(self) -> None:
         if self.schema_version != self.SCHEMA_VERSION or self.ruleset_version != self.RULESET_VERSION:
             raise InvalidModelError("unsupported ERC result or ruleset version")
-        if len(self.input_sha256) != 64 or any(c not in "0123456789abcdef" for c in self.input_sha256):
+        if not isinstance(self.input_sha256, str) or len(self.input_sha256) != 64 or any(c not in "0123456789abcdef" for c in self.input_sha256):
             raise InvalidModelError("input_sha256 must be a lowercase SHA-256 digest")
         if not isinstance(self.status, ERCStatus):
             raise InvalidModelError("ERC status must use ERCStatus")
         if not all(isinstance(items, tuple) for items in (self.evaluated_rule_ids, self.skipped_rule_ids, self.findings)):
             raise InvalidModelError("ERC result collections must be immutable tuples")
+        if any(not isinstance(item, str) or not item for item in self.evaluated_rule_ids + self.skipped_rule_ids):
+            raise InvalidModelError("ERC rule identifiers must be non-empty strings")
+        if len(self.evaluated_rule_ids) != len(set(self.evaluated_rule_ids)):
+            raise InvalidModelError("evaluated ERC rule identifiers must be unique")
+        if len(self.skipped_rule_ids) != len(set(self.skipped_rule_ids)):
+            raise InvalidModelError("skipped ERC rule identifiers must be unique")
+        if set(self.evaluated_rule_ids) & set(self.skipped_rule_ids):
+            raise InvalidModelError("an ERC rule cannot be both evaluated and skipped")
+        if set(self.evaluated_rule_ids) | set(self.skipped_rule_ids) != set(_RULES):
+            raise InvalidModelError("evaluated and skipped ERC rules must account for the complete ruleset")
         if any(not isinstance(item, ERCFinding) for item in self.findings):
             raise InvalidModelError("findings must contain ERCFinding records")
+        if len({item.finding_id for item in self.findings}) != len(self.findings):
+            raise InvalidModelError("ERC finding identifiers must be unique")
+        if any(item.rule_id not in self.evaluated_rule_ids for item in self.findings):
+            raise InvalidModelError("ERC findings must reference an evaluated rule")
         expected = ERCStatus.FAIL if self.findings else ERCStatus.PASS
         if self.status is not expected:
             raise InvalidModelError("ERC status must be FAIL when findings exist and PASS otherwise")
