@@ -130,6 +130,25 @@ class SharedApiErrorEnvelopeTests(unittest.TestCase):
             with self.subTest(details_type=type(details).__name__), self.assertRaises(expected_error):
                 create_error_envelope("INVALID_INPUT", "Safe message", details=details)
 
+    def test_rejects_circular_details_without_recursion_error(self) -> None:
+        cyclic_object: dict[str, object] = {}
+        cyclic_object["self"] = cyclic_object
+        cyclic_array: list[object] = []
+        cyclic_array.append(cyclic_array)
+
+        for details in (cyclic_object, {"nested": cyclic_array}):
+            with self.subTest(details_type=type(details).__name__), self.assertRaisesRegex(
+                ValueError, "circular references"
+            ):
+                create_error_envelope("INVALID_INPUT", "Safe message", details=details)
+
+    def test_accepts_repeated_non_circular_references(self) -> None:
+        shared = {"value": "safe"}
+        payload = create_error_envelope(
+            "INVALID_INPUT", "Safe message", details={"left": shared, "right": shared}
+        )
+        self.assertEqual(payload["error"]["details"]["left"], payload["error"]["details"]["right"])
+
     def test_accepts_details_at_documented_limits(self) -> None:
         payload = create_error_envelope(
             "INVALID_INPUT",

@@ -22,23 +22,37 @@ _MAX_ARRAY_ITEMS = 256
 _MAX_DETAIL_STRING_LENGTH = 4_096
 
 
-def _validate_details_shape(value: Any, *, depth: int = 0) -> None:
+def _validate_details_shape(
+    value: Any,
+    *,
+    depth: int = 0,
+    _ancestors: set[int] | None = None,
+) -> None:
     """Bound caller-provided details before serializing an error response."""
     if depth > _MAX_DETAILS_DEPTH:
         raise ValueError("details exceed the maximum nesting depth")
-    if isinstance(value, Mapping):
-        if len(value) > _MAX_OBJECT_ITEMS:
-            raise ValueError("details object exceeds the maximum item count")
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TypeError("details object keys must be strings")
-            _validate_details_shape(item, depth=depth + 1)
-        return
-    if isinstance(value, list):
-        if len(value) > _MAX_ARRAY_ITEMS:
-            raise ValueError("details array exceeds the maximum item count")
-        for item in value:
-            _validate_details_shape(item, depth=depth + 1)
+    if _ancestors is None:
+        _ancestors = set()
+    if isinstance(value, (Mapping, list)):
+        identity = id(value)
+        if identity in _ancestors:
+            raise ValueError("details must not contain circular references")
+        _ancestors.add(identity)
+        try:
+            if isinstance(value, Mapping):
+                if len(value) > _MAX_OBJECT_ITEMS:
+                    raise ValueError("details object exceeds the maximum item count")
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise TypeError("details object keys must be strings")
+                    _validate_details_shape(item, depth=depth + 1, _ancestors=_ancestors)
+            else:
+                if len(value) > _MAX_ARRAY_ITEMS:
+                    raise ValueError("details array exceeds the maximum item count")
+                for item in value:
+                    _validate_details_shape(item, depth=depth + 1, _ancestors=_ancestors)
+        finally:
+            _ancestors.remove(identity)
         return
     if isinstance(value, str):
         if len(value) > _MAX_DETAIL_STRING_LENGTH:
