@@ -162,6 +162,7 @@ def test_manifest_rejects_mutable_operation_permission_and_dependency_collection
         {"type": "object", "x-schema-version": "1.0", "properties": []},
         {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "mystery"}}},
         {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "number", "minimum": "zero"}}},
+        {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "number", "minimum": True}}},
         {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "number", "minimum": 5, "maximum": 2}}},
         {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "string", "minLength": -1}}},
         {"type": "object", "x-schema-version": "1.0", "properties": {"value": {"type": "array", "items": []}}},
@@ -189,3 +190,16 @@ def test_operation_accepts_and_freezes_supported_nested_schema_rules():
     source["properties"]["value"]["minimum"] = -100
     assert operation.input_schema["properties"]["value"]["minimum"] == 0
     assert operation.to_dict()["input_schema"]["properties"]["labels"]["items"]["type"] == "string"
+
+
+def test_operation_accepts_arbitrary_precision_integer_schema_bounds():
+    bound = 10 ** 1000
+    operation = ModuleOperation(
+        "calculate",
+        output_schema={
+            "type": "object",
+            "x-schema-version": "1.0",
+            "properties": {"value": {"type": "integer", "minimum": bound}},
+        },
+    )
+    assert operation.output_schema["properties"]["value"]["minimum"] == bound
