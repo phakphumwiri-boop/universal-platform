@@ -20,7 +20,7 @@
 
 ## Candidate branch delta — 2026-11-29 (not integrated)
 
-Candidate branch `feat/shared-error-envelope-contract`, exact implementation HEAD `71f44f1d2d86caf4e073a89c61838e54958ce2b2`, has passing Engineering Core (run `46269842511`), Cross-Shell (run `46269842488`, 4/4 jobs including Windows PowerShell) and Repository Quality/Dependency Security (run `46269842521`). All three runs target the same SHA. This evidence does not change the `main` baseline above.
+Candidate branch `feat/shared-error-envelope-contract`, exact implementation HEAD `80a685c67812e9c1a0e49e7f53a7c4371255d8ec`, has passing Engineering Core (run `46270601483`), Cross-Shell (run `46270601414`, 4/4 jobs including Windows PowerShell) and Repository Quality/Dependency Security (run `46270601421`). All three runs target the same SHA. This evidence does not change the `main` baseline above.
 
 - WP-09: authenticated, evidence-bound operator recovery and durable force-release audit are implemented and tested on the candidate branch (RT-006). Production host identity/authorization adapter integration, deployment acceptance and the remaining journal lifecycle/isolation work are still open.
 - WP-13: branch-push Ruff and `pip-audit` gates pass on the candidate branch. Type checking, source security analysis and enforced GitHub required checks/branch protection remain open.

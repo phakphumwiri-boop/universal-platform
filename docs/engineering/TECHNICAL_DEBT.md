@@ -16,8 +16,8 @@
 ## Candidate branch evidence — 2026-11-29
 
 **Branch:** `feat/shared-error-envelope-contract`  
-**Exact inspected HEAD:** `71f44f1d2d86caf4e073a89c61838e54958ce2b2`  
-**Exact-head CI:** Engineering Core run `46269842511` PASS (Python Tests, Windows Process Supervisor including durable JSONL journal/recovery tests, Control Center Browser E2E and Workflow Sanity); Cross-Shell run `46269842488` PASS (Ubuntu bash/sh and Windows cmd/PowerShell, 4/4); Repository Quality and Dependency Security run `46269842521` PASS. All three runs target the exact same SHA.  
+**Exact inspected HEAD:** `80a685c67812e9c1a0e49e7f53a7c4371255d8ec`  
+**Exact-head CI:** Engineering Core run `46270601483` PASS (Python Tests, Windows Process Supervisor including durable JSONL journal/recovery tests, Control Center Browser E2E and Workflow Sanity); Cross-Shell run `46270601414` PASS (Ubuntu bash/sh and Windows cmd/PowerShell, 4/4); Repository Quality and Dependency Security run `46270601421` PASS. All three runs target the exact same SHA.  
 **Integration boundary:** this is candidate-branch evidence only. No PR has been opened and none of these changes are claimed as integrated on `main`.
 
 - RT-006 is no longer “not implemented” on this candidate branch: `OperatorRecoveryService` performs host-adapter authentication/authorization, rejects stale authentication and stale/mismatched liveness evidence, requires fresh exact ABSENT evidence, and delegates durable audited force-release to `DurableResourceAllocator`. Tests cover denied/stale authorization, PRESENT/UNKNOWN retention, inspection errors, durable audit failure, concurrent recovery and live OS-specific recovery paths. Production host identity/authorization adapter wiring and owner acceptance remain OPEN.
