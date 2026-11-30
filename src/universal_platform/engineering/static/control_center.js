@@ -12,6 +12,11 @@
   const settingsSaveButton = byId("settings-save");
   const settingsReloadButton = byId("settings-reload");
   const settingsHistory = byId("settings-history");
+  const diagnosticsState = byId("diagnostics-state");
+  const diagnosticsDetail = byId("diagnostics-detail");
+  const diagnosticsRefreshButton = byId("diagnostics-refresh");
+  const diagnosticsComponents = byId("diagnostics-components");
+  const activityList = byId("activity-list");
   const tokenInput = byId("service-token");
   const serviceState = byId("service-state");
   const serviceDetail = byId("service-detail");
@@ -84,6 +89,67 @@
     settingsState.className = "status-pill " + kind;
     settingsState.textContent = label;
     settingsDetail.textContent = detail;
+  }
+
+  function setDiagnosticsState(kind, label, detail) {
+    diagnosticsState.className = "status-pill " + kind;
+    diagnosticsState.textContent = label;
+    diagnosticsDetail.textContent = detail;
+  }
+
+  function clearDiagnosticsState() {
+    diagnosticsRefreshButton.disabled = true;
+    diagnosticsComponents.replaceChildren();
+    activityList.replaceChildren();
+    const item = document.createElement("li");
+    item.className = "empty-state";
+    item.textContent = "No activity loaded.";
+    activityList.append(item);
+    setDiagnosticsState("unknown", "UNKNOWN · Not loaded", "Authenticate with the local host to load diagnostic evidence and recent activity.");
+  }
+
+  function renderDiagnosticsComponents(components) {
+    diagnosticsComponents.replaceChildren();
+    for (const component of components) {
+      const card = document.createElement("article");
+      card.className = "diagnostic-card";
+      const heading = document.createElement("div");
+      heading.className = "diagnostic-card-heading";
+      const name = document.createElement("strong");
+      name.textContent = component.id;
+      const status = document.createElement("span");
+      const statusValue = String(component.status || "UNKNOWN").toUpperCase();
+      status.className = "diagnostic-status " + statusValue.toLowerCase();
+      status.textContent = statusValue;
+      heading.append(name, status);
+      const detail = document.createElement("p");
+      detail.textContent = component.evidence || component.reason || "No diagnostic evidence is available.";
+      card.append(heading, detail);
+      diagnosticsComponents.append(card);
+    }
+  }
+
+  function renderActivityEvents(events) {
+    activityList.replaceChildren();
+    if (!events.length) {
+      const item = document.createElement("li");
+      item.className = "empty-state";
+      item.textContent = "No recorded activity is available.";
+      activityList.append(item);
+      return;
+    }
+    for (const event of events) {
+      const item = document.createElement("li");
+      const title = document.createElement("span");
+      title.className = "activity-event-title";
+      title.textContent = String(event.event || "EVENT") + " · " + String(event.timestamp || "");
+      const detail = document.createElement("span");
+      detail.className = "activity-event-detail";
+      detail.textContent = String(event.method || "") + " " + String(event.path || "") +
+        " · " + String(event.status ?? "—") + " · " + String(event.outcome ?? "—");
+      item.append(title, detail);
+      activityList.append(item);
+    }
   }
 
   function applyTheme(theme) {
@@ -303,9 +369,55 @@
     }
   }
 
+  async function loadDiagnostics(token = activeToken) {
+    if (!token) {
+      clearDiagnosticsState();
+      return;
+    }
+    diagnosticsRefreshButton.disabled = true;
+    setDiagnosticsState("unknown", "PENDING · Refreshing", "Collecting component evidence and verifying recent audit activity.");
+    try {
+      const [diagnosticsResult, activityResult] = await Promise.all([
+        requestJson("/v1/diagnostics", "GET", token),
+        requestJson("/v1/activity?limit=25", "GET", token)
+      ]);
+      if (!diagnosticsResult.response.ok || !Array.isArray(diagnosticsResult.payload.components)) {
+        throw new Error(diagnosticsResult.payload?.error?.message || "The diagnostics endpoint returned an invalid response.");
+      }
+      renderDiagnosticsComponents(diagnosticsResult.payload.components);
+      if (activityResult.response.ok && Array.isArray(activityResult.payload.events)) {
+        renderActivityEvents(activityResult.payload.events);
+      } else {
+        renderActivityEvents([]);
+        const item = document.createElement("li");
+        item.className = "empty-state";
+        item.textContent = "Activity history is unavailable; diagnostic components were still loaded.";
+        activityList.replaceChildren(item);
+      }
+      const auditStatus = diagnosticsResult.payload.audit_log?.status || "UNKNOWN";
+      const unknownCount = Array.isArray(diagnosticsResult.payload.unknown_components)
+        ? diagnosticsResult.payload.unknown_components.length : 0;
+      const status = String(diagnosticsResult.payload.status || "UNKNOWN").toUpperCase();
+      setDiagnosticsState(
+        status.toLowerCase(),
+        status + " · Snapshot",
+        "Audit history " + auditStatus + "; " + unknownCount +
+          " component sources remain UNKNOWN or unsupported. Host metrics and runtime health are not inferred."
+      );
+    } catch (error) {
+      diagnosticsComponents.replaceChildren();
+      renderActivityEvents([]);
+      const message = error instanceof Error ? error.message : "Diagnostics could not be loaded.";
+      setDiagnosticsState("failed", "FAIL · Diagnostics unavailable", message);
+    } finally {
+      diagnosticsRefreshButton.disabled = !activeToken;
+    }
+  }
+
   async function loadSettings(token = activeToken) {
     if (!token) {
       clearSettingsState();
+      clearDiagnosticsState();
       return;
     }
     settingsLoaded = false;
@@ -539,6 +651,7 @@
     } catch (_error) {
       setWorkspaceState("failed", "FAIL · Connection error", "The workspace API could not be reached.");
       setSettingsState("failed", "FAIL · Connection error", "The local settings API could not be reached.");
+      setDiagnosticsState("failed", "FAIL · Connection error", "The local diagnostics API could not be reached.");
     }
   }
 
@@ -617,17 +730,21 @@
     settingsReloadButton.disabled = false;
   });
 
+  diagnosticsRefreshButton.addEventListener("click", () => loadDiagnostics());
+
   checkButton.addEventListener("click", async () => {
     const token = tokenInput.value;
     if (!token) {
       activeToken = null;
       clearSettingsState();
+      clearDiagnosticsState();
       setServiceState("unknown", "UNKNOWN · Token required", "Enter the local bearer token to check the CAD Generator API.");
       tokenInput.focus();
       return;
     }
     activeToken = token;
     clearSettingsState();
+    clearDiagnosticsState();
     checkButton.disabled = true;
     setServiceState("unknown", "PENDING · Checking", "Requesting the existing authenticated /health endpoint.");
     try {
@@ -638,11 +755,17 @@
         setWorkspaceState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         setCatalogueState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         setSettingsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
+        setDiagnosticsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         return;
       }
       if (payload.status === "READY" && payload.service === "cad-generator" && payload.api_version === "1.0") {
         setServiceState("ready", "PASS · CAD API READY", "Verified CAD Generator API v" + payload.api_version + ". This does not establish platform-wide health.");
-        await Promise.all([checkPlatformStatus(token), loadCatalogue(token), loadSettings(token)]);
+        await Promise.all([
+          checkPlatformStatus(token),
+          loadCatalogue(token),
+          loadSettings(token),
+          loadDiagnostics(token)
+        ]);
         await loadWorkspaces(token);
       } else {
         setServiceState("unknown", "UNKNOWN · Unexpected response", "The endpoint responded, but its payload did not match the known CAD health contract.");
@@ -650,6 +773,7 @@
     } catch (_error) {
       setServiceState("failed", "FAIL · Connection error", "The local CAD Generator API could not be reached. Confirm that its loopback service is running.");
       setWorkspaceState("failed", "FAIL · Connection error", "The workspace API could not be reached.");
+      setDiagnosticsState("failed", "FAIL · Connection error", "The local diagnostics API could not be reached.");
     } finally {
       checkButton.disabled = false;
     }
@@ -672,6 +796,7 @@
     setWorkspaceState("unknown", "UNKNOWN · Not loaded", "The token was cleared; workspace data is no longer accessible.");
     setCatalogueState("unknown", "UNKNOWN · Not loaded", "The token was cleared; catalogue data is no longer accessible.");
     clearSettingsState();
+    clearDiagnosticsState();
     moduleList.replaceChildren();
     functionList.replaceChildren();
     toolList.replaceChildren();
