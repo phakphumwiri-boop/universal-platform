@@ -1,8 +1,8 @@
 # Repository Control Registry
 
 **Repository:** `phakphumwiri-boop/universal-platform`  
-**Registry revision:** 1  
-**Baseline main SHA:** `84ac40a2c9cb3ef067fe2ee0ad6876780204dabc`  
+**Registry revision:** 2  
+**Baseline main SHA:** `e4ebc732b30ebca798e6e8ad129e089326aec3fa`  
 **Audit date:** 2026-11-30  
 **Overall repository status:** `INCOMPLETE`
 
@@ -25,9 +25,9 @@ Only `VERIFIED` or `RELEASED` closes an item. `PARTIAL` and `IMPLEMENTED` are ne
 | Area | Observed state | Evidence / limitation |
 |---|---|---|
 | Default branch | `main` | Repository metadata reports default branch `main`. |
-| Baseline SHA | `84ac40a2c9cb3ef067fe2ee0ad6876780204dabc` | PR #9 base SHA; use a fresh main-head check before every merge. |
-| Open PRs | #9 diagnostics/activity; #10 branch governance | PR #9 fix head `d147d6b145bf3fe7cb2945d131f6b271a76d80da`; Engineering Core passed after correction, Cross-Shell remains in progress. PR #10 current head `0674444b381002aebf7176c446032a842534e923`; policy check passed on an earlier head and reruns after the latest registry update. |
-| Merged PRs | #1–#8 | PR #7 settings persistence and PR #8 settings UI are merged; verify their current main presence by exact SHA before relying on them. |
+| Baseline SHA | `e4ebc732b30ebca798e6e8ad129e089326aec3fa` | Verified current `main` head after PR #10 squash merge. |
+| Open PRs | #9 diagnostics/activity | Head `1754a09365ec1362fe7e40c9e47a76ff3f06da1f`; Repository Quality, CAD Browser E2E and Engineering Core pass; Cross-Shell remains in progress (Windows PowerShell, Ubuntu sh and Windows cmd still running at audit time). PR #10 is merged. |
+| Merged PRs | #1–#8 and #10 | PR #10 merge commit `e4ebc732b30ebca798e6e8ad129e089326aec3fa`; exact PR-head CI passed all four workflows and all Cross-Shell jobs. Post-merge workflow evidence has not yet been established. |
 | Branch inventory | 12 branches | Complete first-page result returned 12 names with no continuation cursor; point-in-time inventory below. |
 | Repository rulesets | NONE FOUND | The repository rulesets endpoint returned an empty list. No repository-level rulesets were visible at audit time. |
 | Branch protection | UNKNOWN | The branch-protection endpoint returned HTTP 403 (resource not accessible by integration). Do not assume required checks or force-push protections are enforced. |
@@ -37,28 +37,28 @@ Only `VERIFIED` or `RELEASED` closes an item. `PARTIAL` and `IMPLEMENTED` are ne
 
 ## Branch inventory and drift snapshot
 
-Compared each branch against `main` at baseline `84ac40a2c9cb3ef067fe2ee0ad6876780204dabc` using GitHub compare. Ahead/behind counts are commit-graph differences, not proof that all ahead commits contain unique unmerged code. Inspect per-file changes and downstream references before archiving or deleting anything.
+Compared each branch against `main` at baseline `e4ebc732b30ebca798e6e8ad129e089326aec3fa` using GitHub compare (2026-11-30). Ahead/behind counts are commit-graph differences, not proof that all ahead commits contain unique unmerged code. Inspect per-file changes and downstream references before archiving or deleting anything.
 
 | Branch | Ahead | Behind | Known lifecycle / PR | Next action |
 |---|---:|---:|---|---|
 | `main` | 0 | 0 | PRODUCTION | Protected baseline; no direct writes. |
-| `feat/durable-journal-checkpoint-rotation` | 11 | 6 | PR #3 merged | Compare unique file delta; retain until provenance/dependencies reconciled. |
-| `feat/journal-segment-rotation` | 32 | 5 | PR #4 merged | Reconcile merge-strategy drift and any unique commits before lifecycle change. |
-| `feat/production-runtime-recovery-hardening` | 1 | 7 | PR #2 merged | Inspect remaining delta; retain evidence. |
-| `feat/runtime-startup-recovery-evidence-freshness` | 4 | 3 | PR #6 merged | Reconcile unique commits and references. |
-| `feat/shared-error-envelope-contract` | 125 | 8 | PR #1 merged | High drift; do not delete. Audit unique code and dependent branches. |
-| `feat/wp15f-local-settings-foundation` | 3 | 2 | PR #7 merged | Reconcile history and retain until dependent work verified. |
-| `feat/wp15f-settings-control-center-ui` | 3 | 1 | PR #8 merged | Reconcile history and retain until dependent work verified. |
-| `feat/wp15g-diagnostics-activity-feed` | 5 | 0 | PR #9 open | Fix CI; merge only after all exact-head checks pass. |
-| `feature/repository-governance-control` | 6 | 0 | PR #10 open | Await exact-head CI and review. |
-| `feature/shared-error-envelope-contract` | 11 | 8 | No matching PR established in this audit | Identify purpose, unique delta and dependent branches; do not delete. |
-| `fix/secure-log-source-file-opening` | 1 | 5 | PR #5 merged | Reconcile remaining delta; retain provenance. |
+| `feat/durable-journal-checkpoint-rotation` | 11 | 7 | PR #3 merged | Compare unique file delta; retain until provenance/dependencies reconciled. |
+| `feat/journal-segment-rotation` | 32 | 6 | PR #4 merged | Reconcile merge-strategy drift and any unique commits before lifecycle change. |
+| `feat/production-runtime-recovery-hardening` | 1 | 8 | PR #2 merged | Inspect remaining delta; retain evidence. |
+| `feat/runtime-startup-recovery-evidence-freshness` | 4 | 4 | PR #6 merged | Reconcile unique commits and references. |
+| `feat/shared-error-envelope-contract` | 125 | 9 | PR #1 merged | High drift; do not delete. Audit unique code and dependent branches. |
+| `feat/wp15f-local-settings-foundation` | 3 | 3 | PR #7 merged | Reconcile history and retain until dependent work verified. |
+| `feat/wp15f-settings-control-center-ui` | 3 | 2 | PR #8 merged | Reconcile history and retain until dependent work verified. |
+| `feat/wp15g-diagnostics-activity-feed` | 6 | 1 | PR #9 open | Fix CI; merge only after all exact-head checks pass. |
+| `feature/repository-governance-control` | 9 | 1 | PR #10 merged | Retain branch for provenance; compare its remaining unique delta before cleanup. |
+| `feature/shared-error-envelope-contract` | 11 | 9 | No matching PR established in this audit | Identify purpose, unique delta and dependent branches; do not delete. |
+| `fix/secure-log-source-file-opening` | 1 | 6 | PR #5 merged | Reconcile remaining delta; retain provenance. |
 
 ## Completion matrix
 
 | ID | Workstream | Status | Dependencies | Acceptance criteria / required evidence |
 |---|---|---|---|---|
-| GOV-01 | Branch lifecycle and source-to-main policy | IN_PROGRESS | GitHub Actions, repository ruleset access | Policy workflow passes allowed PRs and rejects forbidden source prefixes; promotion PR manifest is checked against actual commits/files; ruleset/required-check enforcement is verified separately. |
+| GOV-01 | Branch lifecycle and source-to-main policy | PARTIAL | GitHub Actions, repository ruleset access | Policy workflow passes allowed PRs and rejects forbidden source prefixes; promotion PR manifest is checked against actual commits/files; ruleset/required-check enforcement is verified separately. |
 | GOV-02 | Repository registry and branch inventory | IN_PROGRESS | GitHub refs/PR API | Exact main SHA, complete branch/tag/PR inventory, lifecycle owner/state, drift and stale-work report. |
 | APP-01 | Unified App Control Center and lifecycle | PARTIAL | Registry, runtime adapter, auth | Discover registered apps; start/stop/restart only through authorized adapters; per-app configuration, health, logs, lifecycle state and audit; browser E2E. Current Control Center is not yet a complete app lifecycle manager. |
 | CAD-01 | CAD / geometry kernel and workbench | PARTIAL | Geometry kernel, revision service, UI | Complete supported geometry operations, constraints/recompute, assemblies, selection/measurement, robust degeneracy handling, neutral-format fidelity and E2E. Existing CAD is substantial but bounded; general CAD acceptance remains open. |
@@ -85,8 +85,18 @@ Compared each branch against `main` at baseline `84ac40a2c9cb3ef067fe2ee0ad68767
 
 ## Immediate next actions
 
-1. Resolve PR #9 CI after the audit-event assertion correction; do not merge until every required exact-head check passes.
-2. Land branch source policy and registry in a dedicated feature PR.
-3. Verify actual GitHub branch protection/ruleset state and configure required checks only after confirming the correct check names and safe administrative scope.
-4. Reconcile the WP-01–WP-15 matrix with current main, open branches and source code.
-5. Continue dependency-ready implementation across App Control Center, runtime, Electronics/EDA, CAD, data plane, security and release gates.
+1. Complete PR #9 Cross-Shell jobs, then reconcile its one-commit base drift against the new main and rerun exact-head CI before merge.
+2. PR #10 is merged at `e4ebc732b30ebca798e6e8ad129e089326aec3fa`; its PR-head CI passed, while post-merge CI remains to be verified.
+3. Verify actual GitHub branch protection/ruleset state and configure required checks only after confirming correct check names and administrative permission; current enforcement remains UNKNOWN.
+4. Reconcile the WP-01–WP-15 matrix and historical execution ledgers against current main/source. Preserve old baselines as historical evidence.
+5. Continue dependency-ready implementation across App Control Center, runtime, Electronics/EDA, CAD, data plane, API/security, build/test and release gates.
+
+
+## Audit update — 2026-11-30 after PR #10
+
+- Verified `main` head: `e4ebc732b30ebca798e6e8ad129e089326aec3fa` (PR #10 squash merge).
+- PR #10: merged; exact head `8e727f30eebf2c82c6595714995b12f73c1ca690`; Repository Quality, Branch Source Policy, Engineering Core and all four Cross-Shell jobs reported SUCCESS before merge. Post-merge checks remain UNKNOWN until queried on the merge SHA.
+- PR #9: still open at `1754a09365ec1362fe7e40c9e47a76ff3f06da1f`; Repository Quality, CAD Browser E2E and Engineering Core are SUCCESS; Windows PowerShell, Ubuntu sh and Windows cmd complete test-suite steps are still IN_PROGRESS; Ubuntu bash is SUCCESS.
+- After PR #10, PR #9 compares as 6 commits ahead / 1 behind; its branch must be brought current or its merge must otherwise satisfy repository policy before acceptance.
+- Branch inventory rechecked: 12 branches total (11 non-main); ahead/behind counts are updated in the table above.
+- Repository-wide product status remains INCOMPLETE. Control Center is still a foundation, not an app lifecycle manager; CAD, Electronics/EDA/PCB, circuit simulation/device I/O, runtime integration/isolation, projects/jobs/artifacts, API/security and release acceptance remain PARTIAL or NOT_STARTED.
