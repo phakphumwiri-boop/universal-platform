@@ -28,9 +28,9 @@
     <section class="panel canvas-panel">
       <div class="section-heading">
         <div><p class="eyebrow">GRAPHICAL EDITOR</p><h2>Schematic Canvas</h2></div>
-        <div class="actions"><button id="add-resistor" class="secondary" type="button">＋ Resistor</button><button id="redraw" class="secondary" type="button">Render JSON</button></div>
+        <div class="actions"><button id="add-resistor" class="secondary" type="button">＋ Resistor</button><button id="redraw" class="secondary" type="button">Render JSON</button><button id="load-layout" class="secondary" type="button">Load Layout</button><button id="save-layout" type="button" disabled>Save Layout</button></div>
       </div>
-      <p class="hint">Drag component bodies to arrange the page. Select two pin terminals to create a net. Canvas positions are currently session-only; the saved revision contains the electrical netlist.</p>
+      <p class="hint">Drag component bodies to arrange the page. Select two pin terminals to create a net. Save Layout stores component positions and generated net routes as a separate revisioned SQLite document.</p>
       <div class="canvas-scroll"><svg id="schematic-canvas" viewBox="0 0 1000 600" role="img" aria-label="Interactive schematic canvas"></svg></div>
       <p id="canvas-help" class="muted" aria-live="polite">Load or create a schematic to begin. Click a pin, then another pin to connect them.</p>
     </section>

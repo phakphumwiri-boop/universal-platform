@@ -21,6 +21,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from universal_platform.hardware import check_electrical_rules
 from universal_platform.hardware.schematic import SchematicModel
+from universal_platform.hardware.schematic_layout import (
+    SchematicLayout,
+    render_schematic_svg,
+)
+from universal_platform.hardware.schematic_layout_store import (
+    SchematicLayoutRevisionConflict,
+    SQLiteSchematicLayoutStore,
+)
 from universal_platform.hardware.schematic_store import (
     SchematicRevisionConflict,
     SchematicStoreIntegrityError,
@@ -477,6 +485,35 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
             if parsed.query:
                 raise _HTTPError(400, "UNEXPECTED_QUERY", "Schematic detail routes do not accept query parameters")
             schematic_id = path[len("/v1/schematics/"):]
+            if schematic_id.endswith("/layout"):
+                base_id = schematic_id[:-7].rstrip("/")
+                if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_id):
+                    raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
+                if self.command not in {"GET", "PUT"}:
+                    raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Layout route supports GET and PUT")
+                layout_store = self.server.schematic_layout_store
+                if layout_store is None:
+                    raise _HTTPError(503, "SCHEMATIC_LAYOUT_STORE_UNAVAILABLE", "No durable schematic layout store is configured")
+                if self.command == "GET":
+                    try:
+                        return 200, layout_store.get(base_id)
+                    except KeyError as exc:
+                        raise _HTTPError(404, "SCHEMATIC_LAYOUT_NOT_FOUND", "No saved layout exists for this schematic") from exc
+                body = self._read_json()
+                if set(body) != {"layout", "expected_revision"}:
+                    raise _HTTPError(400, "INVALID_FIELDS", "Layout writes require exactly layout and expected_revision")
+                try:
+                    schematic_document = store.get(base_id)
+                except KeyError as exc:
+                    raise _HTTPError(404, "SCHEMATIC_NOT_FOUND", "Save the schematic before saving its layout") from exc
+                try:
+                    layout = SchematicLayout.from_dict(body["layout"])
+                    render_schematic_svg(SchematicModel.from_dict(schematic_document["schematic"]), layout)
+                    return 200, layout_store.save(base_id, layout, expected_revision=body["expected_revision"])
+                except SchematicLayoutRevisionConflict as exc:
+                    raise _HTTPError(409, "SCHEMATIC_LAYOUT_REVISION_CONFLICT", str(exc)) from exc
+                except (InvalidModelError, TypeError, ValueError) as exc:
+                    raise _HTTPError(400, "INVALID_SCHEMATIC_LAYOUT", str(exc)) from exc
             if schematic_id.endswith("/erc"):
                 base_id = schematic_id[:-4].rstrip("/")
                 if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_id):
@@ -1225,6 +1262,7 @@ class CADGeneratorHTTPServer(HTTPServer):
         settings_store: SQLiteSettingsStore | None = None,
         app_registry: AppRegistry | None = None,
         schematic_store: SQLiteSchematicStore | None = None,
+        schematic_layout_store: SQLiteSchematicLayoutStore | None = None,
     ):
         self.generator_service = generator_service
         self.audit_log = audit_log
@@ -1233,6 +1271,7 @@ class CADGeneratorHTTPServer(HTTPServer):
         self.settings_store = settings_store
         self.app_registry = app_registry if app_registry is not None else create_builtin_app_registry()
         self.schematic_store = schematic_store
+        self.schematic_layout_store = schematic_layout_store
         self.bearer_token = bearer_token
         self.max_request_bytes = max_request_bytes
         self.request_timeout_seconds = request_timeout_seconds
@@ -1265,6 +1304,7 @@ def create_cad_generator_http_server(
     settings_store: SQLiteSettingsStore | None = None,
     app_registry: AppRegistry | None = None,
     schematic_store: SQLiteSchematicStore | None = None,
+    schematic_layout_store: SQLiteSchematicLayoutStore | None = None,
 ) -> CADGeneratorHTTPServer:
     """Create (but do not start) a loopback-only server; port 0 selects dynamically."""
     if not isinstance(generator_service, CADGeneratorService):
@@ -1281,6 +1321,8 @@ def create_cad_generator_http_server(
         raise TypeError("app_registry must be an AppRegistry or None")
     if schematic_store is not None and not isinstance(schematic_store, SQLiteSchematicStore):
         raise TypeError("schematic_store must be a SQLiteSchematicStore or None")
+    if schematic_layout_store is not None and not isinstance(schematic_layout_store, SQLiteSchematicLayoutStore):
+        raise TypeError("schematic_layout_store must be a SQLiteSchematicLayoutStore or None")
     if not isinstance(bearer_token, str) or len(bearer_token.encode("utf-8")) < 32:
         raise ValueError("bearer_token must contain at least 32 UTF-8 bytes")
     if host != "127.0.0.1":
@@ -1300,7 +1342,7 @@ def create_cad_generator_http_server(
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,
-        module_registry, settings_store, app_registry, schematic_store,
+        module_registry, settings_store, app_registry, schematic_store, schematic_layout_store,
     )
 
 
