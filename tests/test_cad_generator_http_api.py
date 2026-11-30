@@ -395,7 +395,8 @@ def test_control_center_shell_is_served_locally_without_changing_cad_root(api):
         assert response.headers["Content-Type"].startswith("text/javascript")
     assert 'requestJson("/health", "GET", token)' in script
     assert 'requestJson("/v1/platform/status", "GET", token)' in script
-    assert '"/v1/workspaces?limit=100&offset=" + requestedOffset' in script
+    assert "let workspacePageSize = 100;" in script
+    assert '"/v1/workspaces?limit=" + workspacePageSize + "&offset=" + requestedOffset' in script
     assert 'requestJson("/v1/workspaces", "POST", activeToken, body)' in script
     assert '"/v1/workspaces/" + encodeURIComponent(selectedWorkspace.workspace_id)' in script
     assert '"/v1/workspaces/" + encodeURIComponent(workspaceId), "GET", activeToken' in script
