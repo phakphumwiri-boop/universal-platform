@@ -377,7 +377,7 @@ def test_diagnostics_endpoint_reports_known_and_unknown_sources(api):
     assert payload["schema_version"] == "1.0"
     assert payload["status"] == "PARTIAL"
     assert payload["audit_log"]["status"] == "VERIFIED"
-    assert payload["audit_log"]["event_count"] >= 1
+    assert payload["audit_log"]["event_count"] == 0
     assert payload["host_resources"]["status"] == "UNKNOWN"
     assert payload["runtime_health"]["status"] == "UNKNOWN"
     assert payload["log_analysis"]["status"] == "UNKNOWN"
@@ -396,6 +396,14 @@ def test_diagnostics_endpoint_reports_known_and_unknown_sources(api):
 
 def test_activity_endpoint_returns_redacted_verified_recent_events(api):
     base, audit, _ = api
+    for index in range(2):
+        audit.append(
+            request_id=f"seed-{index}",
+            event=f"SEED_EVENT_{index}",
+            method="GET",
+            path=f"/seed/{index}",
+            peer="127.0.0.1",
+        )
     status, payload = send(base, "/v1/activity?limit=2")
     assert status == 200
     assert payload["schema_version"] == "1.0"
