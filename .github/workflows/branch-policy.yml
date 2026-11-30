@@ -1,0 +1,117 @@
+name: Branch Source Policy
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: branch-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  source-policy:
+    name: Enforce main source-branch policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate source branch and selective promotion manifest
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr || pr.base.ref !== "main") {
+              core.info("This policy applies only to pull requests targeting main.");
+              return;
+            }
+
+            const head = pr.head.ref;
+            const allowed = [
+              /^feature\/.+/,
+              /^feat\/.+/, // Existing legacy feature prefix.
+              /^fix\/.+/,  // Existing legacy fix prefix.
+              /^hotfix\/.+/
+            ];
+            if (!allowed.some(pattern => pattern.test(head))) {
+              core.setFailed(
+                `Forbidden source branch "${head}" -> main. Use feature/* or hotfix/*; ` +
+                "workstream/*, integration/*, lab/*, release/* and archive/* require selective promotion."
+              );
+              return;
+            }
+
+            if (!head.startsWith("feature/promotion-")) {
+              core.info(`Allowed source branch: ${head}`);
+              return;
+            }
+
+            const body = pr.body || "";
+            const sourceMatch = body.match(/^Promotion source:\s*(.+)$/m);
+            const commitsMatch = body.match(/^Selected commits:\s*(.+)$/m);
+            const filesMatch = body.match(/^Selected files:\s*\n([\s\S]*?)(?=^Promotion rationale:|^Acceptance evidence:|\Z)/m);
+
+            if (!sourceMatch || !commitsMatch || !filesMatch ||
+                !/^((workstream|integration)\/[A-Za-z0-9._/-]+)(\s*,\s*(workstream|integration)\/[A-Za-z0-9._/-]+)*$/.test(sourceMatch[1].trim())) {
+              core.setFailed(
+                "Promotion PR requires Promotion source, Selected commits, Selected files, " +
+                "Promotion rationale and Acceptance evidence sections."
+              );
+              return;
+            }
+
+            const rationale = body.match(/^Promotion rationale:\s*(.+)$/m);
+            const evidence = body.match(/^Acceptance evidence:\s*(.+)$/m);
+            if (!rationale || !rationale[1].trim() || !evidence || !evidence[1].trim()) {
+              core.setFailed("Promotion rationale and Acceptance evidence must be non-empty.");
+              return;
+            }
+
+            const declaredCommits = commitsMatch[1].split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+            if (declaredCommits.length === 0 ||
+                declaredCommits.some(sha => !/^[0-9a-f]{40}$/.test(sha))) {
+              core.setFailed("Selected commits must be a comma-separated list of full 40-character commit SHAs.");
+              return;
+            }
+
+            const actualCommits = await github.paginate(
+              github.rest.pulls.listCommits,
+              { owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number, per_page: 100 }
+            );
+            const actualCommitSet = new Set(actualCommits.map(commit => commit.sha.toLowerCase()));
+            const missingCommits = declaredCommits.filter(sha => !actualCommitSet.has(sha));
+            if (missingCommits.length) {
+              core.setFailed(`Declared promotion commits are not present in this PR: ${missingCommits.join(", ")}`);
+              return;
+            }
+
+            const declaredFiles = filesMatch[1].split("\n")
+              .map(line => line.trim())
+              .filter(Boolean)
+              .map(line => line.replace(/^-\s*/, ""));
+            if (declaredFiles.length === 0 || declaredFiles.some(path => path.startsWith("/") || path.includes(".."))) {
+              core.setFailed("Selected files must list safe repository-relative paths, one per line.");
+              return;
+            }
+
+            const actualFiles = await github.paginate(
+              github.rest.pulls.listFiles,
+              { owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number, per_page: 100 }
+            );
+            const actualFileSet = new Set(actualFiles.map(file => file.filename));
+            const declaredFileSet = new Set(declaredFiles);
+            const missing = [...actualFileSet].filter(path => !declaredFileSet.has(path));
+            const extra = [...declaredFileSet].filter(path => !actualFileSet.has(path));
+            if (missing.length || extra.length) {
+              core.setFailed(
+                "Promotion file manifest must exactly match the PR diff. " +
+                `Missing: [${missing.join(", ")}]; extra: [${extra.join(", ")}]`
+              );
+              return;
+            }
+
+            core.info(`Promotion manifest verified: ${declaredCommits.length} commit(s), ${actualFileSet.size} file(s).`);
