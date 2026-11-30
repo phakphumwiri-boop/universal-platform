@@ -18,7 +18,7 @@ Remaining gaps: segmented mode is opt-in; there is no automatic size-triggered r
 
 ## 1. Purpose and safety boundary
 
-This document defines the checkpoint payload and segment verification order. The allocator retains single-file mode by default. With `segmented_journal=True`, it uses `SegmentedJsonlHashChainJournal`, persists a checkpoint before rotation, and verifies all sealed and active segments in one continuous sequence/hash chain. The segmented mode is opt-in; it does not compact history or reduce full-history replay work.
+This document defines the checkpoint payload and segment verification order. The allocator retains single-file mode by default. With `segmented_journal=True`, it uses `SegmentedJsonlHashChainJournal`, persists a checkpoint before rotation, and verifies all sealed and active segments in one continuous sequence/hash chain. The segmented mode is opt-in; mode changes are rejected when the other journal format already exists (explicit migration is required), and it does not compact history or reduce full-history replay work.
 
 The implementation must preserve the existing invariants: no double allocation, write-before-publish, fail-closed behavior, durable quarantine, no TTL expiry for supervised-worker leases, pinned pool capacity, and no silent repair. A checkpoint or segment transition is not permission to discard evidence.
 
