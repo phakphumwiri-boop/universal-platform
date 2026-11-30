@@ -478,7 +478,6 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                 raise _HTTPError(400, "UNEXPECTED_QUERY", "Schematic detail routes do not accept query parameters")
             schematic_id = path[len("/v1/schematics/"):]
             if schematic_id.endswith("/erc"):
-            if schematic_id.endswith("/erc"):
                 base_id = schematic_id[:-4].rstrip("/")
                 if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_id):
                     raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
