@@ -121,3 +121,34 @@ def test_schematic_api_rejects_invalid_models_and_unknown_fields(api):
     })
     assert status == 400
     assert fields["error"]["code"] == "INVALID_FIELDS"
+
+
+def test_schematic_erc_endpoint_checks_persisted_revision(api):
+    base, audit = api
+    model = SchematicModel((
+        Component("component.u1", "U1", "generic", (Pin("u1.in", "1", "IN"),)),
+    ), ()).to_dict()
+    status, saved = send(base, "/v1/schematics/control-board", method="PUT", body={
+        "schematic": model, "expected_revision": None,
+    })
+    assert status == 200
+    status, checked = send(base, "/v1/schematics/control-board/erc", method="POST", body={})
+    assert status == 200
+    assert checked["revision"] == saved["revision"]
+    assert checked["result"]["status"] == "FAIL"
+    assert checked["result"]["findings"][0]["rule_id"] == "ERC-PIN-001"
+    assert audit.verify()
+
+
+def test_schematic_erc_rejects_unsaved_document_and_nonempty_body(api):
+    base, _ = api
+    status, missing = send(base, "/v1/schematics/not-saved/erc", method="POST", body={})
+    assert status == 404
+    assert missing["error"]["code"] == "SCHEMATIC_NOT_FOUND"
+    model = SchematicModel((), ()).to_dict()
+    send(base, "/v1/schematics/empty-board", method="PUT", body={
+        "schematic": model, "expected_revision": None,
+    })
+    status, invalid = send(base, "/v1/schematics/empty-board/erc", method="POST", body={"force": True})
+    assert status == 400
+    assert invalid["error"]["code"] == "INVALID_FIELDS"
