@@ -11,6 +11,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from universal_platform.engineering.errors import InvalidModelError
+
 from .schematic import SchematicModel
 
 _ID = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
@@ -88,7 +90,7 @@ class SQLiteSchematicStore:
         try:
             snapshot = json.loads(encoded)
             model = SchematicModel.from_dict(snapshot)
-        except (ValueError, TypeError, KeyError) as exc:
+        except (InvalidModelError, ValueError, TypeError, KeyError) as exc:
             raise SchematicStoreIntegrityError("stored schematic snapshot is invalid") from exc
         if json.dumps(model.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False) != encoded:
             raise SchematicStoreIntegrityError("stored schematic snapshot is not canonical")
