@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..evidence.atomic_snapshot import AtomicSnapshotStore, SnapshotReference
 from ..evidence.jsonl_journal import JsonlHashChainJournal
+from ..evidence.segmented_jsonl_journal import SegmentedJsonlHashChainJournal
 from ..process_identity import ProcessIdentity
 from ..process_reconciliation import (
     ProcessLiveness,
@@ -83,6 +84,8 @@ class DurableResourceAllocator:
         pool_id: str = "local",
         max_record_bytes: int = 65_536,
         max_store_bytes: int = 16_777_216,
+        segmented_journal: bool = False,
+        max_journal_segments: int = 32,
     ) -> None:
         if not isinstance(pool_id, str) or not pool_id.strip():
             raise ValueError("pool_id must be non-empty")
@@ -98,12 +101,23 @@ class DurableResourceAllocator:
             json.dumps(canonical, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
         filename = f"worker-leases-{hashlib.sha256(pool_id.encode('utf-8')).hexdigest()[:20]}.jsonl"
-        self._journal = JsonlHashChainJournal(
-            root,
-            filename=filename,
-            max_record_bytes=max_record_bytes,
-            max_store_bytes=max_store_bytes,
-        )
+        if not isinstance(segmented_journal, bool):
+            raise ValueError("segmented_journal must be a boolean")
+        if segmented_journal:
+            self._journal = SegmentedJsonlHashChainJournal(
+                root,
+                filename_prefix=filename.removesuffix(".jsonl"),
+                max_record_bytes=max_record_bytes,
+                max_segment_bytes=max_store_bytes,
+                max_segments=max_journal_segments,
+            )
+        else:
+            self._journal = JsonlHashChainJournal(
+                root,
+                filename=filename,
+                max_record_bytes=max_record_bytes,
+                max_store_bytes=max_store_bytes,
+            )
         self._snapshot_store = AtomicSnapshotStore(root)
 
         def initialize(records):
@@ -573,6 +587,18 @@ class DurableResourceAllocator:
         self._validate_pool(records)
         self._replay(records)
         return self._journal.verify()
+
+    def rotate_journal(self) -> dict[str, object]:
+        """Persist a checkpoint, then rotate the active segment.
+
+        Sealed segments are retained and verified. This does not compact or
+        delete history; enable segmented_journal when constructing the allocator.
+        """
+        if not isinstance(self._journal, SegmentedJsonlHashChainJournal):
+            raise RuntimeError("journal segment rotation requires segmented_journal=True")
+        checkpoint = self.checkpoint()
+        rotation = self._journal.rotate()
+        return {"checkpoint": checkpoint, **rotation}
 
     def checkpoint(self) -> dict[str, object]:
         """Append a verifiable snapshot of active and quarantined lease state.
