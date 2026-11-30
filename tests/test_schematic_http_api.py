@@ -14,6 +14,11 @@ from universal_platform.engineering import (
 )
 from universal_platform.hardware.schematic import Component, Pin, SchematicModel
 from universal_platform.hardware.schematic_store import SQLiteSchematicStore
+from universal_platform.hardware.schematic_layout import (
+    ComponentPlacement, SchematicLayout, SchematicPoint, SymbolDefinition,
+    SymbolGraphic, SymbolGraphicKind, SymbolPin,
+)
+from universal_platform.hardware.schematic_layout_store import SQLiteSchematicLayoutStore
 
 TOKEN = "schematic-api-test-token-" + ("x" * 32)
 
@@ -25,9 +30,12 @@ def api(tmp_path):
         SQLiteFeatureArtifactCache(tmp_path / "artifacts.sqlite3"),
     )
     audit = SQLiteCADAPIAuditLog(tmp_path / "audit.sqlite3")
-    store = SQLiteSchematicStore(tmp_path / "schematics.sqlite3")
+    database = tmp_path / "schematics.sqlite3"
+    store = SQLiteSchematicStore(database)
+    layout_store = SQLiteSchematicLayoutStore(database)
     server = create_cad_generator_http_server(
         service, audit_log=audit, bearer_token=TOKEN, schematic_store=store,
+        schematic_layout_store=layout_store,
     )
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -171,3 +179,67 @@ def test_schematic_workbench_serves_graphical_canvas_controls(api):
     assert "function selectPin(ref, name)" in script
     assert "pointermove" in script
     assert "Save revision to persist" in script
+
+
+def layout_snapshot():
+    return SchematicLayout(
+        "layout.power-board", 200, 120,
+        (SymbolDefinition(
+            "resistor", 20, 10,
+            (SymbolPin("1", SchematicPoint(-10, 0)),),
+            (SymbolGraphic("body", SymbolGraphicKind.RECTANGLE,
+                           (SchematicPoint(-5, -3), SchematicPoint(5, 3))),),
+        ),),
+        (ComponentPlacement("component.r1", 40, 40),),
+        (),
+    ).to_dict()
+
+
+def test_authenticated_layout_api_persists_revisions_and_reopens(api):
+    base, audit = api
+    status, _ = send(base, "/v1/schematics/power-board", method="PUT", body={
+        "schematic": snapshot(), "expected_revision": None,
+    })
+    assert status == 200
+    status, saved = send(base, "/v1/schematics/power-board/layout", method="PUT", body={
+        "layout": layout_snapshot(), "expected_revision": None,
+    })
+    assert status == 200
+    assert saved["revision"] == 1
+    status, loaded = send(base, "/v1/schematics/power-board/layout")
+    assert status == 200
+    assert loaded["layout"] == layout_snapshot()
+    assert loaded["revision"] == 1
+    status, updated = send(base, "/v1/schematics/power-board/layout", method="PUT", body={
+        "layout": layout_snapshot(), "expected_revision": 1,
+    })
+    assert status == 200
+    assert updated["revision"] == 2
+    assert audit.verify()
+
+
+def test_layout_api_rejects_missing_schematic_stale_revision_and_invalid_geometry(api):
+    base, _ = api
+    status, missing = send(base, "/v1/schematics/not-saved/layout", method="PUT", body={
+        "layout": layout_snapshot(), "expected_revision": None,
+    })
+    assert status == 404
+    assert missing["error"]["code"] == "SCHEMATIC_NOT_FOUND"
+
+    send(base, "/v1/schematics/power-board", method="PUT", body={
+        "schematic": snapshot(), "expected_revision": None,
+    })
+    status, invalid = send(base, "/v1/schematics/power-board/layout", method="PUT", body={
+        "layout": dict(layout_snapshot(), unexpected=True), "expected_revision": None,
+    })
+    assert status == 400
+    assert invalid["error"]["code"] == "INVALID_SCHEMATIC_LAYOUT"
+
+    send(base, "/v1/schematics/power-board/layout", method="PUT", body={
+        "layout": layout_snapshot(), "expected_revision": None,
+    })
+    status, conflict = send(base, "/v1/schematics/power-board/layout", method="PUT", body={
+        "layout": layout_snapshot(), "expected_revision": None,
+    })
+    assert status == 409
+    assert conflict["error"]["code"] == "SCHEMATIC_LAYOUT_REVISION_CONFLICT"
