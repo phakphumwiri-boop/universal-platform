@@ -354,6 +354,7 @@ def test_platform_status_reports_only_verified_and_unknown_components(api):
     assert payload["status"] == "PARTIAL"
     assert payload["api_version"] == "1.0"
     components = {item["id"]: item for item in payload["components"]}
+    assert all(value is not None for component in components.values() for value in component.values())
     assert components["cad-generator"]["status"] == "READY"
     assert components["module-runtime"]["status"] == "UNKNOWN"
     assert components["workspaces"]["status"] == "UNKNOWN"

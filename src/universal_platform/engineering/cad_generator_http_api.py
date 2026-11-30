@@ -351,15 +351,15 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         audit_component = {
             "id": "audit-browser",
             "status": "READY" if audit_verified else "FAIL",
-            "evidence": (
-                "The append-only local API audit history passed hash-chain verification and is queryable."
-                if audit_verified else None
-            ),
-            "reason": (
-                None if audit_verified
-                else "The local API audit history failed hash-chain verification."
-            ),
         }
+        if audit_verified:
+            audit_component["evidence"] = (
+                "The append-only local API audit history passed hash-chain verification and is queryable."
+            )
+        else:
+            audit_component["reason"] = (
+                "The local API audit history failed hash-chain verification."
+            )
         return {
             "status": "PARTIAL",
             "api_version": "1.0",
