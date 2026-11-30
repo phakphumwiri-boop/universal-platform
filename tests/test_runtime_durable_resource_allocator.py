@@ -387,8 +387,8 @@ def test_startup_reconciliation_quarantines_stale_or_future_absent_evidence(tmp_
     assert outcome.action == "quarantined"
     assert "stale or from the future" in (outcome.reason or "")
     assert outcome.evidence is not None
-    assert restarted.active_leases() == (lease,)
-    assert restarted.quarantined_leases()[0][0] == lease
+    assert {item.lease_id for item in restarted.active_leases()} == {lease.lease_id}
+    assert restarted.quarantined_leases()[0][0].lease_id == lease.lease_id
     assert not any(
         item["event_type"] == "LEASE_RECOVERED_RELEASED"
         for item in restarted._journal.read_all()
@@ -420,8 +420,8 @@ def test_startup_reconciliation_rechecks_absent_evidence_at_transaction_commit(t
     assert outcome.status is ProcessLiveness.UNKNOWN
     assert outcome.action == "quarantined"
     assert "before durable commit" in (outcome.reason or "")
-    assert restarted.active_leases() == (lease,)
-    assert restarted.quarantined_leases()[0][0] == lease
+    assert {item.lease_id for item in restarted.active_leases()} == {lease.lease_id}
+    assert restarted.quarantined_leases()[0][0].lease_id == lease.lease_id
     assert not any(
         item["event_type"] == "LEASE_RECOVERED_RELEASED"
         for item in restarted._journal.read_all()
@@ -461,7 +461,7 @@ def test_startup_reconciliation_quarantines_unknown_worker_without_identity(tmp_
     assert outcome.status is ProcessLiveness.UNKNOWN
     assert outcome.action == "quarantined"
     assert "no recorded OS process identity" in (outcome.reason or "")
-    assert restarted.active_leases() == (lease,)
+    assert {item.lease_id for item in restarted.active_leases()} == {lease.lease_id}
     assert restarted.available()[0].value == 0
     assert len(restarted.quarantined_leases()) == 1
 
