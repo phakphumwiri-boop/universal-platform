@@ -253,3 +253,5 @@ The following is the complete tracked Markdown path inventory at the execution b
 
 - PR #3 merged to `main` as `fdcdffb8ff30be4fbc2941107ee6ca4b32028d36`; exact PR-head checks passed. Post-merge checks were queued at last verification.
 - Started `feat/journal-segment-rotation`: added opt-in segmented journal, global sequence/hash continuity, manifest/segment anchors, checkpoint-bound allocator rotation and fail-closed segment-count quota. Exact-head CI is queued; compaction, archive deletion, automatic rotation and full fault-injection remain open.
+
+- Continued implementation on the existing `feat/journal-segment-rotation` branch without opening another PR: segment symlink/non-regular-file rejection, strict lowercase SHA-256 manifest anchor validation, and two regression tests. CI must validate the newest branch head; no local test claim is made.
