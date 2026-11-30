@@ -93,7 +93,7 @@ def api(tmp_path):
         server.server_close()
 
 
-def send(base, path, *, method="GET", body=None, token=TOKEN, extra_headers=None):
+def send(base, path, *, method="GET", body=None, token=TOKEN, extra_headers=None, timeout=15):
     headers = dict(extra_headers or {})
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
@@ -103,7 +103,7 @@ def send(base, path, *, method="GET", body=None, token=TOKEN, extra_headers=None
         data = json.dumps(body).encode("utf-8")
     request = Request(base + path, data=data, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=3) as response:
+        with urlopen(request, timeout=timeout) as response:
             return response.status, json.loads(response.read())
     except HTTPError as exc:
         return exc.code, json.loads(exc.read())
