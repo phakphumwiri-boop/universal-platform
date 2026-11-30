@@ -101,20 +101,22 @@ def test_missing_manifest_with_orphan_segment_fails_closed(tmp_path):
 
 
 def test_manifest_switch_failure_keeps_previous_manifest_authoritative(tmp_path, monkeypatch):
-    import os
-
     journal = make_journal(tmp_path)
     first = journal.append({"event_type": "FIRST"})
-    real_replace = os.replace
+    real_replace = SegmentedJsonlHashChainJournal._replace_manifest
 
     def fail_replace(_source, _destination):
         raise OSError("simulated manifest replace failure")
 
-    monkeypatch.setattr(os, "replace", fail_replace)
+    monkeypatch.setattr(
+        SegmentedJsonlHashChainJournal, "_replace_manifest", staticmethod(fail_replace)
+    )
     with pytest.raises(OSError, match="manifest replace failure"):
         journal.rotate()
 
-    monkeypatch.setattr(os, "replace", real_replace)
+    monkeypatch.setattr(
+        SegmentedJsonlHashChainJournal, "_replace_manifest", staticmethod(real_replace)
+    )
     assert journal.read_all()[0]["record_hash"] == first["record_hash"]
     assert journal.verify()[0] == 1
     with pytest.raises(ValueError, match="orphan journal segment"):
