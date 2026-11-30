@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
 import sqlite3
@@ -82,7 +83,7 @@ class SQLiteSchematicStore:
     @staticmethod
     def _decode(schematic_id: str, revision: int, encoded: str, digest: str, updated_at: str) -> dict[str, Any]:
         actual = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-        if not hashlib.compare_digest(actual, digest):
+        if not hmac.compare_digest(actual, digest):
             raise SchematicStoreIntegrityError("stored schematic content digest does not match")
         try:
             snapshot = json.loads(encoded)
