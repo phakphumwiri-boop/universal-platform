@@ -48,9 +48,10 @@
       const height = Math.max(12, rows * 4 + 4);
       if (!symbols.has(component.symbol_id)) {
         const pins = component.pins.map((pin, pinIndex) => {
-          const left = pinIndex % 2 === 0;
-          const row = Math.floor(pinIndex / 2);
-          return {number:pin.number,local_position:{x_mm:left?-14:14,y_mm:(row-(rows-1)/2)*4}};
+          const left = count === 1 || pinIndex % 2 === 0;
+          const sideIndex = left ? Math.floor(pinIndex / 2) : Math.floor((pinIndex - 1) / 2);
+          const sideCount = left ? Math.ceil(count / 2) : Math.floor(count / 2);
+          return {number:pin.number,local_position:{x_mm:left?-11.6:11.6,y_mm:(sideIndex-(sideCount-1)/2)*4}};
         });
         symbols.set(component.symbol_id, {
           symbol_id:component.symbol_id,width_mm:28,height_mm:height,pins,
