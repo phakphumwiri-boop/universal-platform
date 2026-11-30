@@ -102,7 +102,7 @@ class DurableResourceAllocator:
         ).hexdigest()
         filename = f"worker-leases-{hashlib.sha256(pool_id.encode('utf-8')).hexdigest()[:20]}.jsonl"
         if not isinstance(segmented_journal, bool):
-            raise ValueError("segmented_journal must be a boolean")
+            raise TypeError("segmented_journal must be a boolean")
         single_file_path = Path(root) / filename
         segmented_manifest_path = Path(root) / f"{filename.removesuffix('.jsonl')}.segments.json"
         if segmented_journal:
@@ -605,7 +605,7 @@ class DurableResourceAllocator:
         delete history; enable segmented_journal when constructing the allocator.
         """
         if not isinstance(self._journal, SegmentedJsonlHashChainJournal):
-            raise RuntimeError("journal segment rotation requires segmented_journal=True")
+            raise TypeError("journal segment rotation requires segmented_journal=True")
         checkpoint = self.checkpoint()
         rotation = self._journal.rotate(checkpoint_event=checkpoint)
         return {"checkpoint": checkpoint, **rotation}
@@ -704,10 +704,43 @@ class DurableResourceAllocator:
     def _replay(self, records):
         state: dict[str, DurableResourceLease] = {}
         quarantined: dict[str, str] = {}
+        expected_segment_number = 2
         for index, record in enumerate(records[1:], start=1):
             event_type = record.get("event_type")
             lease_id = record.get("lease_id")
-            if event_type == "LEASE_ACQUIRED":
+            if event_type == "SEGMENT_STARTED":
+                previous = records[index - 1]
+                segment_number = record.get("segment_number")
+                if (
+                    isinstance(segment_number, bool)
+                    or not isinstance(segment_number, int)
+                    or segment_number != expected_segment_number
+                    or record.get("prior_sequence") != previous.get("sequence")
+                    or record.get("prior_head_hash") != previous.get("record_hash")
+                    or record.get("schema_version") != self._SCHEMA_VERSION
+                    or record.get("pool_id") != self.pool_id
+                ):
+                    raise ValueError("durable journal segment start anchor is invalid")
+                checkpoint_hash = record.get("checkpoint_event_hash")
+                if checkpoint_hash is not None:
+                    checkpoint = next(
+                        (
+                            item for item in reversed(records[:index])
+                            if item.get("record_hash") == checkpoint_hash
+                        ),
+                        None,
+                    )
+                    if (
+                        checkpoint is None
+                        or checkpoint.get("event_type") != "LEASE_STATE_CHECKPOINT"
+                        or checkpoint.get("snapshot_filename") != record.get("checkpoint_filename")
+                        or checkpoint.get("snapshot_sha256") != record.get("checkpoint_sha256")
+                        or checkpoint.get("covered_sequence") != record.get("checkpoint_covered_sequence")
+                        or checkpoint.get("covered_head_hash") != record.get("checkpoint_covered_head_hash")
+                    ):
+                        raise ValueError("durable journal segment checkpoint reference is invalid")
+                expected_segment_number += 1
+            elif event_type == "LEASE_ACQUIRED":
                 lease = self._lease_from_payload(record)
                 if lease.lease_id in state:
                     raise ValueError("durable journal repeats an active lease ID")
