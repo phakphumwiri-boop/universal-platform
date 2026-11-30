@@ -629,10 +629,10 @@ from .settings_store import (
 
 __all__ += [
     "DEFAULT_SETTING_DEFINITIONS",
+    "SQLiteSettingsStore",
     "SettingDefinition",
     "SettingNotFoundError",
     "SettingRecord",
     "SettingsRevisionConflict",
     "SettingsStoreIntegrityError",
-    "SQLiteSettingsStore",
 ]

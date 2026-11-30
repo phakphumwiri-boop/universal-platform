@@ -8,11 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from math import isfinite
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import isfinite
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -426,10 +426,10 @@ class SQLiteSettingsStore:
 
 __all__ = [
     "DEFAULT_SETTING_DEFINITIONS",
+    "SQLiteSettingsStore",
     "SettingDefinition",
     "SettingNotFoundError",
     "SettingRecord",
     "SettingsRevisionConflict",
     "SettingsStoreIntegrityError",
-    "SQLiteSettingsStore",
 ]

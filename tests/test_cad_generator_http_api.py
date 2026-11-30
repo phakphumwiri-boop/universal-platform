@@ -1631,7 +1631,7 @@ def test_settings_api_rejects_invalid_types_and_unknown_keys(api):
 
 def test_settings_api_history_and_restore_are_append_only(api):
     base, audit, _ = api
-    update_status, updated = send(
+    update_status, _updated = send(
         base, "/v1/settings/control_center.theme", method="PUT",
         body={"value": "light", "expected_revision": 1},
     )
