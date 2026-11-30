@@ -1,10 +1,10 @@
-> **AUTHORITATIVE RECONCILIATION — 2026-11-30 (post-PR #12; supersedes the older live snapshot below):** Exact `main` HEAD: `f1758b0ed9a6650446a59a0b98c66d4b8aaec457` (PR #12 merge). PRs #1–#12 are merged; open PR count is 0 in the repository PR inventory returned by GitHub at this audit. The 14-branch inventory includes `main` and 13 retained feature/fix branches; no branch was deleted. Post-merge push workflows on this exact SHA: Engineering Core PASS (run [46375270673](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270673)); Repository Quality & Dependency Security PASS (run [46375270589](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270589)); Cross-Shell Runtime Validation IN_PROGRESS at audit time (run [46375270757](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270757)). A post-merge Browser E2E run on this SHA was not present in the observed run inventory; do not infer PASS from PR-head E2E. Repository rulesets endpoint returned an empty list. Main branch API reports `protected=false` and `protection.required_status_checks.enforcement_level=off` with empty required contexts/checks; repository rulesets endpoint is also empty. Therefore `main` is NOT protected and required checks are NOT enforced at branch level. The detailed branch-protection endpoint separately returned HTTP 403. Local Windows clean-install and interactive app acceptance remain NOT VERIFIED. Overall repository remains INCOMPLETE.
+> **AUTHORITATIVE RECONCILIATION — 2026-11-30 (post-PR #12; supersedes the older live snapshot below):** Exact `main` HEAD: `f1758b0ed9a6650446a59a0b98c66d4b8aaec457` (PR #12 merge). PRs #1–#12 are merged; open PR count is 0 in the repository PR inventory returned by GitHub at this audit. The initial point-in-time inventory had 14 branches (main plus 13 retained branches); after opening PR #13 the current inventory has 15 branches (main plus 14 retained feature/fix branches). No branch was deleted. Post-merge push workflows on this exact SHA: Engineering Core PASS (run [46375270673](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270673)); Repository Quality & Dependency Security PASS (run [46375270589](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270589)); Cross-Shell Runtime Validation IN_PROGRESS at audit time (run [46375270757](https://github.com/phakphumwiri-boop/universal-platform/actions/runs/46375270757)). A post-merge Browser E2E run on this SHA was not present in the observed run inventory; do not infer PASS from PR-head E2E. Repository rulesets endpoint returned an empty list. Main branch API reports `protected=false` and `protection.required_status_checks.enforcement_level=off` with empty required contexts/checks; repository rulesets endpoint is also empty. Therefore `main` is NOT protected and required checks are NOT enforced at branch level. The detailed branch-protection endpoint separately returned HTTP 403. Local Windows clean-install and interactive app acceptance remain NOT VERIFIED. Overall repository remains INCOMPLETE.
 
 # Repository Control Registry
 
 **Repository:** `phakphumwiri-boop/universal-platform`  
-**Registry revision:** 2  
-**Baseline main SHA:** `e4ebc732b30ebca798e6e8ad129e089326aec3fa`  
+**Registry revision:** 3  
+**Baseline main SHA:** `f1758b0ed9a6650446a59a0b98c66d4b8aaec457`  
 **Audit date:** 2026-11-30  
 **Overall repository status:** `INCOMPLETE`
 
@@ -27,34 +27,37 @@ Only `VERIFIED` or `RELEASED` closes an item. `PARTIAL` and `IMPLEMENTED` are ne
 | Area | Observed state | Evidence / limitation |
 |---|---|---|
 | Default branch | `main` | Repository metadata reports default branch `main`. |
-| Baseline SHA | `e4ebc732b30ebca798e6e8ad129e089326aec3fa` | Verified current `main` head after PR #10 squash merge. |
-| Open PRs | #9 diagnostics/activity | Head `1754a09365ec1362fe7e40c9e47a76ff3f06da1f`; Repository Quality, CAD Browser E2E and Engineering Core pass; Cross-Shell remains in progress (Windows PowerShell, Ubuntu sh and Windows cmd still running at audit time). PR #10 is merged. |
-| Merged PRs | #1–#8 and #10 | PR #10 merge commit `e4ebc732b30ebca798e6e8ad129e089326aec3fa`; exact PR-head CI passed all four workflows and all Cross-Shell jobs. Post-merge workflow evidence has not yet been established. |
-| Branch inventory | 12 branches | Complete first-page result returned 12 names with no continuation cursor; point-in-time inventory below. |
-| Repository rulesets | NONE FOUND | The repository rulesets endpoint returned an empty list. No repository-level rulesets were visible at audit time. |
-| Branch protection | UNKNOWN | The branch-protection endpoint returned HTTP 403 (resource not accessible by integration). Do not assume required checks or force-push protections are enforced. |
+| Baseline SHA | `f1758b0ed9a6650446a59a0b98c66d4b8aaec457` | Current `main` HEAD after PR #12 squash merge. |
+| Open PRs | #13 status reconciliation | Head `fcfe66c4bf9f9edf4b61778d167b2f0d004f3c0e`; Branch Source Policy and Repository Quality PASS on the current head; Engineering Core and Cross-Shell are pending/running. |
+| Merged PRs | #1–#12 | PR #12 merge commit `f1758b0ed9a6650446a59a0b98c66d4b8aaec457`. Post-merge Engineering Core and Repository Quality PASS; Cross-Shell was IN_PROGRESS at audit time; Browser E2E post-merge on this SHA was not observed. |
+| Branch inventory | 15 branches | Current point-in-time list includes main, 13 pre-existing feature/fix branches, and the PR #13 branch; see inventory below. |
+| Repository rulesets | NONE FOUND | The repository rulesets endpoint returned an empty list. |
+| Branch protection | DISABLED | Branch API reports `main.protected=false`, required-check enforcement `off`, and no required contexts/checks. The detailed protection endpoint returned HTTP 403. |
 | GitHub releases | NONE FOUND | The repository releases endpoint returned an empty list at audit time. Tags inventory remains NOT VERIFIED. |
 | Release tags / releases | NOT VERIFIED | A complete tags/releases inventory has not yet been established. |
 | Local checkout state | UNKNOWN | GitHub-side inspection cannot establish local working-tree state. |
 
 ## Branch inventory and drift snapshot
 
-Compared each branch against `main` at baseline `e4ebc732b30ebca798e6e8ad129e089326aec3fa` using GitHub compare (2026-11-30). Ahead/behind counts are commit-graph differences, not proof that all ahead commits contain unique unmerged code. Inspect per-file changes and downstream references before archiving or deleting anything.
+Compared the current branch refs returned by GitHub on 2026-11-30. Ahead/behind counts are intentionally not carried forward from the older `e4ebc73...` baseline; each branch must be re-compared against the new `main` before cleanup or promotion. All non-main branches are retained pending that review.
 
-| Branch | Ahead | Behind | Known lifecycle / PR | Next action |
-|---|---:|---:|---|---|
-| `main` | 0 | 0 | PRODUCTION | Protected baseline; no direct writes. |
-| `feat/durable-journal-checkpoint-rotation` | 11 | 7 | PR #3 merged | Compare unique file delta; retain until provenance/dependencies reconciled. |
-| `feat/journal-segment-rotation` | 32 | 6 | PR #4 merged | Reconcile merge-strategy drift and any unique commits before lifecycle change. |
-| `feat/production-runtime-recovery-hardening` | 1 | 8 | PR #2 merged | Inspect remaining delta; retain evidence. |
-| `feat/runtime-startup-recovery-evidence-freshness` | 4 | 4 | PR #6 merged | Reconcile unique commits and references. |
-| `feat/shared-error-envelope-contract` | 125 | 9 | PR #1 merged | High drift; do not delete. Audit unique code and dependent branches. |
-| `feat/wp15f-local-settings-foundation` | 3 | 3 | PR #7 merged | Reconcile history and retain until dependent work verified. |
-| `feat/wp15f-settings-control-center-ui` | 3 | 2 | PR #8 merged | Reconcile history and retain until dependent work verified. |
-| `feat/wp15g-diagnostics-activity-feed` | 6 | 1 | PR #9 open | Fix CI; merge only after all exact-head checks pass. |
-| `feature/repository-governance-control` | 9 | 1 | PR #10 merged | Retain branch for provenance; compare its remaining unique delta before cleanup. |
-| `feature/shared-error-envelope-contract` | 11 | 9 | No matching PR established in this audit | Identify purpose, unique delta and dependent branches; do not delete. |
-| `fix/secure-log-source-file-opening` | 1 | 6 | PR #5 merged | Reconcile remaining delta; retain provenance. |
+| Branch | Current lifecycle / PR | Next action |
+|---|---|---|
+| `main` | Production baseline, unprotected | Enable branch protection and required checks through repository administration; do not write directly. |
+| `feat/durable-journal-checkpoint-rotation` | PR #3 merged | Reconcile history and downstream references; retain. |
+| `feat/journal-segment-rotation` | PR #4 merged | Reconcile history and downstream references; retain. |
+| `feat/production-runtime-recovery-hardening` | PR #2 merged | Reconcile history and downstream references; retain. |
+| `feat/runtime-startup-recovery-evidence-freshness` | PR #6 merged | Reconcile history and downstream references; retain. |
+| `feat/shared-error-envelope-contract` | PR #1 merged | Reconcile history and downstream references; retain. |
+| `feat/wp15f-local-settings-foundation` | PR #7 merged | Reconcile history and downstream references; retain. |
+| `feat/wp15f-settings-control-center-ui` | PR #8 merged | Reconcile history and downstream references; retain. |
+| `feat/wp15g-diagnostics-activity-feed` | PR #9 merged | Reconcile history and downstream references; retain. |
+| `feature/one-click-local-app-launcher` | PR #12 merged | Reconcile history and downstream references; retain. |
+| `feature/reconcile-repository-registry` | PR #11 merged | Reconcile history and downstream references; retain. |
+| `feature/repository-governance-control` | PR #10 merged | Reconcile history and downstream references; retain. |
+| `feature/shared-error-envelope-contract` | No matching PR established | Audit unique commits and dependent branches; retain. |
+| `fix/secure-log-source-file-opening` | PR #5 merged | Reconcile history and downstream references; retain. |
+| `feature/reconcile-platform-status-after-pr12` | PR #13 open | Complete exact-head CI; merge only when all required checks pass. |
 
 ## Completion matrix
 
@@ -87,12 +90,11 @@ Compared each branch against `main` at baseline `e4ebc732b30ebca798e6e8ad129e089
 
 ## Immediate next actions
 
-1. Complete PR #9 Cross-Shell jobs, then reconcile its one-commit base drift against the new main and rerun exact-head CI before merge.
-2. PR #10 is merged at `e4ebc732b30ebca798e6e8ad129e089326aec3fa`; its PR-head CI passed, while post-merge CI remains to be verified.
-3. Verify actual GitHub branch protection/ruleset state and configure required checks only after confirming correct check names and administrative permission; current enforcement remains UNKNOWN.
-4. Reconcile the WP-01–WP-15 matrix and historical execution ledgers against current main/source. Preserve old baselines as historical evidence.
-5. Continue dependency-ready implementation across App Control Center, runtime, Electronics/EDA, CAD, data plane, API/security, build/test and release gates.
-
+1. Complete PR #13 on exact head `fcfe66c4bf9f9edf4b61778d167b2f0d004f3c0e`; merge only after Branch Source Policy, Engineering Core, Repository Quality and Cross-Shell all PASS.
+2. Enable `main` branch protection with required checks, PR-only changes and force-push/deletion restrictions through repository administration; the current GitHub branch API confirms protection is disabled and this integration cannot write repository administration settings.
+3. After PR #13 merge, verify post-merge checks on the exact new `main` SHA and update this registry again.
+4. Start WP-15H with an actual source-backed App/Workbench Registry and capability-truth API/UI; do not add lifecycle controls until a safe, host-authorized adapter can really perform the action.
+5. Continue dependency-ready EDA/schematic/ERC, simulation, CAD/mechanics, runtime/security, API/CLI, build/release and cross-platform E2E implementation. Preserve all unreviewed branches.
 
 ## Audit update — 2026-11-30 after PR #10
 
