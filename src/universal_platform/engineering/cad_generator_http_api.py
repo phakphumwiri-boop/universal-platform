@@ -21,9 +21,13 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from universal_platform.hardware import check_electrical_rules
 from universal_platform.hardware.schematic import SchematicModel
-from universal_platform.hardware.schematic_layout import SchematicLayout, render_schematic_svg
+from universal_platform.hardware.schematic_layout import (
+    SchematicLayout,
+    render_schematic_svg,
+)
 from universal_platform.hardware.schematic_layout_store import (
-    SchematicLayoutRevisionConflict, SQLiteSchematicLayoutStore,
+    SchematicLayoutRevisionConflict,
+    SQLiteSchematicLayoutStore,
 )
 from universal_platform.hardware.schematic_store import (
     SchematicRevisionConflict,
