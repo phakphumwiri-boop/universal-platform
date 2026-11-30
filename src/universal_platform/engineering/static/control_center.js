@@ -829,6 +829,7 @@
       activeToken = null;
       clearSettingsState();
       clearDiagnosticsState();
+      clearAppsState();
       setServiceState("unknown", "UNKNOWN · Token required", "Enter the local bearer token to check the CAD Generator API.");
       tokenInput.focus();
       return;
@@ -847,6 +848,7 @@
         setCatalogueState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         setSettingsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         setDiagnosticsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
+        setAppsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         return;
       }
       if (payload.status === "READY" && payload.service === "cad-generator" && payload.api_version === "1.0") {
