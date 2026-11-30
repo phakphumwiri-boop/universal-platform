@@ -29,7 +29,9 @@ Only `VERIFIED` or `RELEASED` closes an item. `PARTIAL` and `IMPLEMENTED` are ne
 | Open PR | #9 diagnostics/activity | Head `4bc0421060f869db3f807af822402e42c65d54d9` at initial audit; CI failed. Fix commit `d147d6b145bf3fe7cb2945d131f6b271a76d80da` is now on its branch; rerun is in progress. |
 | Merged PRs | #1–#8 | PR #7 settings persistence and PR #8 settings UI are merged; verify their current main presence by exact SHA before relying on them. |
 | Branch inventory | 11 branches | See [Branch Governance](BRANCH_GOVERNANCE.md); inventory is a point-in-time snapshot, not a claim that all remote branches were exhaustively paged beyond the connector result. |
-| Branch protection / rulesets | UNKNOWN | Readable configuration evidence was not returned in this audit. Do not assume required checks are enforced. |
+| Repository rulesets | NONE FOUND | The repository rulesets endpoint returned an empty list. No repository-level rulesets were visible at audit time. |
+| Branch protection | UNKNOWN | The branch-protection endpoint returned HTTP 403 (resource not accessible by integration). Do not assume required checks or force-push protections are enforced. |
+| GitHub releases | NONE FOUND | The repository releases endpoint returned an empty list at audit time. Tags inventory remains NOT VERIFIED. |
 | Release tags / releases | NOT VERIFIED | A complete tags/releases inventory has not yet been established. |
 | Local checkout state | UNKNOWN | GitHub-side inspection cannot establish local working-tree state. |
 
