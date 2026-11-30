@@ -22,6 +22,20 @@ def test_file_log_source_reads_only_from_configured_root_and_analyzes(tmp_path):
     assert events[0].source == "runtime-file-log"
 
 
+def test_file_log_source_rejects_symlinks_and_non_regular_files(tmp_path):
+    (tmp_path / "real.log").write_text("ERROR real", encoding="utf-8")
+    source = FileLogSource(tmp_path)
+    link = tmp_path / "linked.log"
+    try:
+        link.symlink_to(tmp_path / "real.log")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this platform")
+    with pytest.raises(ValueError, match="symbolic links|safely"):
+        source.read_text("linked.log")
+    with pytest.raises(ValueError, match="regular file|safely"):
+        source.read_text(".")
+
+
 def test_file_log_source_rejects_traversal_oversize_and_invalid_utf8(tmp_path):
     outside = tmp_path.parent / "outside.log"
     outside.write_text("ERROR outside", encoding="utf-8")
