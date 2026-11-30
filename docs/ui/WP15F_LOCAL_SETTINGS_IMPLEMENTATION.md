@@ -1,6 +1,6 @@
 # WP-15F — Local typed settings foundation
 
-**Status:** implementation slice on `feat/wp15f-local-settings-foundation`; not accepted as a complete WP-15F delivery.
+**Status:** backend implementation is merged by PR #7; the Control Center UI integration is in progress on `feat/wp15f-settings-control-center-ui`. WP-15F remains partial and is not accepted as complete.
 
 ## Implemented in this slice
 
@@ -17,7 +17,7 @@ Initial host-defined settings:
 
 The API exposes:
 
-- `GET /v1/settings` — typed definitions, effective values and revisions.
+- `GET /v1/settings` — typed definitions, stored current values and revisions.
 - `GET /v1/settings/{key}` — one setting.
 - `PUT /v1/settings/{key}` — compare-and-swap update using `expected_revision`.
 - `GET /v1/settings/{key}/history` — append-only revision history.
@@ -27,6 +27,11 @@ The SQLite store uses a schema version, a transactionally updated current-value
 table, immutable revision history and a SHA-256 hash chain. Writes fail on stale
 revisions. Restore never rewrites or deletes earlier history. Startup verifies
 the history chain and the current-value projection.
+
+The in-progress Control Center UI exposes the theme and workspace page-size
+settings, previews theme changes, saves through the revision-checked API,
+reloads persisted values and displays recent revision history. Its browser E2E
+covers save, workspace page-size application and persistence after a page reload.
 
 ## Explicit security boundary
 
@@ -44,7 +49,6 @@ the history chain and the current-value projection.
 
 ## Remaining WP-15F acceptance
 
-- Control Center settings UI and browser E2E.
 - OS-backed secret-provider integration and secret lifecycle.
 - Typed setting migrations across future schema versions, rollback policy and
   owner acceptance.

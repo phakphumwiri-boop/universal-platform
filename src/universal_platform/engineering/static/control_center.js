@@ -5,6 +5,13 @@
   const shell = byId("app-shell");
   const navigationToggle = byId("navigation-toggle");
   const themeToggle = byId("theme-toggle");
+  const settingsState = byId("settings-state");
+  const settingsDetail = byId("settings-detail");
+  const settingsTheme = byId("settings-theme");
+  const settingsPageSize = byId("settings-page-size");
+  const settingsSaveButton = byId("settings-save");
+  const settingsReloadButton = byId("settings-reload");
+  const settingsHistory = byId("settings-history");
   const tokenInput = byId("service-token");
   const serviceState = byId("service-state");
   const serviceDetail = byId("service-detail");
@@ -29,6 +36,11 @@
   let savingWorkspace = false;
   let loadingWorkspaceId = null;
   let workspaceLoadSequence = 0;
+  let workspacePageSize = 100;
+  let settingsLoaded = false;
+  let settingsSaving = false;
+  let settingsRevisions = Object.create(null);
+  let settingsValues = Object.create(null);
   const catalogueState = byId("catalog-state");
   const moduleList = byId("module-list");
   const toolList = byId("tool-list");
@@ -66,6 +78,54 @@
     workspaceState.className = "status-pill " + kind;
     workspaceState.textContent = label;
     workspaceDetail.textContent = detail;
+  }
+
+  function setSettingsState(kind, label, detail) {
+    settingsState.className = "status-pill " + kind;
+    settingsState.textContent = label;
+    settingsDetail.textContent = detail;
+  }
+
+  function applyTheme(theme) {
+    const light = theme === "light";
+    if (light) document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    themeToggle.setAttribute("aria-pressed", String(light));
+    themeToggle.textContent = light ? "Use dark theme" : "Use light theme";
+  }
+
+  function updateSettingsDirtyState() {
+    if (!settingsLoaded || settingsSaving) {
+      settingsSaveButton.disabled = true;
+      return;
+    }
+    const pageSize = Number(settingsPageSize.value);
+    const validPageSize = Number.isInteger(pageSize) && pageSize >= 10 && pageSize <= 200;
+    const dirty = settingsTheme.value !== settingsValues["control_center.theme"] ||
+      pageSize !== settingsValues["control_center.workspace_page_size"];
+    settingsSaveButton.disabled = !dirty || !validPageSize;
+    if (!validPageSize) {
+      setSettingsState("unknown", "PENDING · Invalid page size", "Enter a whole number between 10 and 200.");
+    } else if (dirty) {
+      setSettingsState("unknown", "PENDING · Unsaved changes", "Save the changed settings to persist them on this local host.");
+    } else {
+      setSettingsState("ready", "READY · Settings loaded", "Typed settings are stored locally. Secret settings remain unsupported until an OS-backed secret provider is configured.");
+    }
+  }
+
+  function clearSettingsState() {
+    settingsLoaded = false;
+    settingsSaving = false;
+    settingsRevisions = Object.create(null);
+    settingsValues = Object.create(null);
+    workspacePageSize = 100;
+    settingsTheme.disabled = true;
+    settingsPageSize.disabled = true;
+    settingsSaveButton.disabled = true;
+    settingsReloadButton.disabled = true;
+    settingsPageSize.value = "50";
+    settingsHistory.replaceChildren();
+    setSettingsState("unknown", "UNKNOWN · Not loaded", "Authenticate with the local host to read typed settings.");
   }
 
   function setCatalogueState(kind, label, detail) {
@@ -217,6 +277,159 @@
     return { response, payload };
   }
 
+  async function loadSettingsHistory(token) {
+    const keys = [
+      "control_center.theme",
+      "control_center.workspace_page_size"
+    ];
+    const results = await Promise.all(keys.map((key) =>
+      requestJson("/v1/settings/" + encodeURIComponent(key) + "/history", "GET", token)
+    ));
+    settingsHistory.replaceChildren();
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index];
+      if (!result.response.ok || !Array.isArray(result.payload.history)) continue;
+      for (const record of result.payload.history.slice(-3).reverse()) {
+        const item = document.createElement("li");
+        item.textContent = keys[index] + " · r" + record.revision + " · " +
+          String(record.value) + " · " + record.updated_at;
+        settingsHistory.append(item);
+      }
+    }
+    if (settingsHistory.childElementCount === 0) {
+      const item = document.createElement("li");
+      item.textContent = "No setting revisions are available.";
+      settingsHistory.append(item);
+    }
+  }
+
+  async function loadSettings(token = activeToken) {
+    if (!token) {
+      clearSettingsState();
+      return;
+    }
+    settingsLoaded = false;
+    settingsRevisions = Object.create(null);
+    settingsValues = Object.create(null);
+    workspacePageSize = 100;
+    settingsTheme.disabled = true;
+    settingsPageSize.disabled = true;
+    settingsSaveButton.disabled = true;
+    settingsReloadButton.disabled = false;
+    settingsHistory.replaceChildren();
+    setSettingsState("unknown", "PENDING · Loading settings", "Reading typed settings from the authenticated local settings store.");
+    try {
+      const { response, payload } = await requestJson("/v1/settings", "GET", token);
+      if (!response.ok) {
+        settingsTheme.disabled = true;
+        settingsPageSize.disabled = true;
+        settingsSaveButton.disabled = true;
+        settingsReloadButton.disabled = false;
+        setSettingsState("unknown", "UNKNOWN · Settings unavailable", payload?.error?.message || "The local settings endpoint is unavailable.");
+        return;
+      }
+      if (payload.schema_version !== "1.0" || !Array.isArray(payload.settings) ||
+          payload.secret_settings?.supported !== false) {
+        setSettingsState("unknown", "UNKNOWN · Invalid settings response", "The host did not return the supported typed settings contract.");
+        return;
+      }
+      const values = Object.create(null);
+      for (const item of payload.settings) {
+        if (!item || typeof item.key !== "string" || !Number.isInteger(item.revision) || item.revision < 1) {
+          setSettingsState("unknown", "UNKNOWN · Invalid settings response", "A setting record did not match the supported schema.");
+          return;
+        }
+        values[item.key] = item;
+      }
+      const theme = values["control_center.theme"];
+      const pageSize = values["control_center.workspace_page_size"];
+      if (!theme || theme.value_type !== "enum" || !Array.isArray(theme.choices) ||
+          !theme.choices.includes(theme.value) || !["dark", "light"].includes(theme.value) ||
+          !pageSize || pageSize.value_type !== "integer" || !Number.isInteger(pageSize.value) ||
+          pageSize.value < 10 || pageSize.value > 200) {
+        setSettingsState("unknown", "UNKNOWN · Unsupported settings", "The host settings do not match the Control Center's supported setting definitions.");
+        return;
+      }
+      settingsRevisions = {
+        "control_center.theme": theme.revision,
+        "control_center.workspace_page_size": pageSize.revision
+      };
+      settingsValues = {
+        "control_center.theme": theme.value,
+        "control_center.workspace_page_size": pageSize.value
+      };
+      workspacePageSize = pageSize.value;
+      settingsTheme.value = theme.value;
+      settingsPageSize.value = String(pageSize.value);
+      settingsTheme.disabled = false;
+      settingsPageSize.disabled = false;
+      settingsReloadButton.disabled = false;
+      settingsLoaded = true;
+      applyTheme(theme.value);
+      updateSettingsDirtyState();
+      setSettingsState("ready", "READY · Settings loaded", "Typed settings are stored locally. Secret settings remain unsupported until an OS-backed secret provider is configured.");
+      try {
+        await loadSettingsHistory(token);
+      } catch (_historyError) {
+        const item = document.createElement("li");
+        item.textContent = "Settings loaded; revision history could not be read.";
+        settingsHistory.replaceChildren(item);
+      }
+    } catch (_error) {
+      settingsLoaded = false;
+      settingsTheme.disabled = true;
+      settingsPageSize.disabled = true;
+      settingsSaveButton.disabled = true;
+      settingsReloadButton.disabled = false;
+      setSettingsState("failed", "FAIL · Settings request error", "The local settings API could not be reached or returned invalid JSON.");
+    }
+  }
+
+  async function saveSettings(token = activeToken) {
+    if (!token || !settingsLoaded || settingsSaving) return;
+    const desired = [
+      ["control_center.theme", settingsTheme.value],
+      ["control_center.workspace_page_size", Number(settingsPageSize.value)]
+    ];
+    let saved = false;
+    let saveError = null;
+    settingsSaving = true;
+    settingsSaveButton.disabled = true;
+    settingsReloadButton.disabled = true;
+    setSettingsState("unknown", "PENDING · Saving settings", "Saving validated values with optimistic revision checks.");
+    try {
+      for (const [key, value] of desired) {
+        if (value === settingsValues[key]) continue;
+        const { response, payload } = await requestJson(
+          "/v1/settings/" + encodeURIComponent(key),
+          "PUT",
+          token,
+          { value, expected_revision: settingsRevisions[key] }
+        );
+        if (!response.ok) {
+          throw new Error(payload?.error?.message || "A setting update was rejected with HTTP " + response.status + ".");
+        }
+      }
+      await loadSettings(token);
+      await loadWorkspaces(token);
+      saved = true;
+    } catch (error) {
+      saveError = error instanceof Error ? error.message : "Settings could not be saved.";
+      await loadSettings(token);
+    } finally {
+      settingsSaving = false;
+      settingsReloadButton.disabled = !activeToken;
+      updateSettingsDirtyState();
+      if (saved) {
+        settingsSaveButton.disabled = true;
+        setSettingsState("ready", "READY · Settings saved", "The settings were persisted locally and the current workspace list was refreshed.");
+      } else if (saveError) {
+        settingsSaveButton.disabled = true;
+        setSettingsState("failed", "FAIL · Settings save rejected", saveError + " Reloaded the current server values; review them before retrying.");
+      }
+    }
+  }
+
   async function checkPlatformStatus(token) {
     setPlatformState("unknown", "PENDING · Checking platform", "Requesting the authenticated /v1/platform/status contract.");
     try {
@@ -302,7 +515,7 @@
     try {
       const requestedOffset = append ? workspaceOffset : 0;
       const { response, payload } = await requestJson(
-        "/v1/workspaces?limit=100&offset=" + requestedOffset, "GET", token
+        "/v1/workspaces?limit=" + workspacePageSize + "&offset=" + requestedOffset, "GET", token
       );
       if (!response.ok) {
         const message = payload?.error?.message || "Workspace list request failed.";
@@ -310,7 +523,7 @@
         return;
       }
       if (!Array.isArray(payload.workspaces) || payload.count !== payload.workspaces.length ||
-          payload.limit !== 100 || payload.offset !== requestedOffset ||
+          payload.limit !== workspacePageSize || payload.offset !== requestedOffset ||
           typeof payload.has_more !== "boolean" ||
           !payload.workspaces.every((item) => item && typeof item.workspace_id === "string" &&
             typeof item.name === "string" && Number.isInteger(item.revision))) {
@@ -325,6 +538,7 @@
       setWorkspaceState("ready", "READY · " + workspaceOffset + " loaded", "Workspace records were read from the configured local SQLite store.");
     } catch (_error) {
       setWorkspaceState("failed", "FAIL · Connection error", "The workspace API could not be reached.");
+      setSettingsState("failed", "FAIL · Connection error", "The local settings API could not be reached.");
     }
   }
 
@@ -381,21 +595,39 @@
   });
 
   themeToggle.addEventListener("click", () => {
-    const light = document.documentElement.dataset.theme !== "light";
-    if (light) document.documentElement.dataset.theme = "light";
-    else delete document.documentElement.dataset.theme;
-    themeToggle.setAttribute("aria-pressed", String(light));
-    themeToggle.textContent = light ? "Use dark theme" : "Use light theme";
+    const nextTheme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    applyTheme(nextTheme);
+    if (settingsLoaded) {
+      settingsTheme.value = nextTheme;
+      updateSettingsDirtyState();
+    }
+  });
+
+  settingsTheme.addEventListener("change", () => {
+    applyTheme(settingsTheme.value);
+    updateSettingsDirtyState();
+  });
+  settingsPageSize.addEventListener("change", updateSettingsDirtyState);
+  settingsSaveButton.addEventListener("click", () => saveSettings());
+  settingsReloadButton.addEventListener("click", async () => {
+    if (!activeToken) return;
+    settingsReloadButton.disabled = true;
+    await loadSettings(activeToken);
+    await loadWorkspaces(activeToken);
+    settingsReloadButton.disabled = false;
   });
 
   checkButton.addEventListener("click", async () => {
     const token = tokenInput.value;
     if (!token) {
+      activeToken = null;
+      clearSettingsState();
       setServiceState("unknown", "UNKNOWN · Token required", "Enter the local bearer token to check the CAD Generator API.");
       tokenInput.focus();
       return;
     }
     activeToken = token;
+    clearSettingsState();
     checkButton.disabled = true;
     setServiceState("unknown", "PENDING · Checking", "Requesting the existing authenticated /health endpoint.");
     try {
@@ -405,11 +637,13 @@
         setServiceState("failed", "FAIL · HTTP " + response.status, message);
         setWorkspaceState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         setCatalogueState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
+        setSettingsState("failed", "FAIL · Authentication", "The service rejected the supplied token.");
         return;
       }
       if (payload.status === "READY" && payload.service === "cad-generator" && payload.api_version === "1.0") {
         setServiceState("ready", "PASS · CAD API READY", "Verified CAD Generator API v" + payload.api_version + ". This does not establish platform-wide health.");
-        await Promise.all([checkPlatformStatus(token), loadWorkspaces(token), loadCatalogue(token)]);
+        await Promise.all([checkPlatformStatus(token), loadCatalogue(token), loadSettings(token)]);
+        await loadWorkspaces(token);
       } else {
         setServiceState("unknown", "UNKNOWN · Unexpected response", "The endpoint responded, but its payload did not match the known CAD health contract.");
       }
@@ -437,6 +671,7 @@
     setPlatformState("unknown", "UNKNOWN · Not checked", "Platform status was cleared; run Check service to verify it again.");
     setWorkspaceState("unknown", "UNKNOWN · Not loaded", "The token was cleared; workspace data is no longer accessible.");
     setCatalogueState("unknown", "UNKNOWN · Not loaded", "The token was cleared; catalogue data is no longer accessible.");
+    clearSettingsState();
     moduleList.replaceChildren();
     functionList.replaceChildren();
     toolList.replaceChildren();

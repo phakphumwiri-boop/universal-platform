@@ -21,6 +21,7 @@
       <nav class="navigation" aria-label="Platform">
         <a class="nav-link active" href="#overview" aria-current="page"><span aria-hidden="true">⌂</span> Overview</a>
         <a class="nav-link" href="#workspaces-section"><span aria-hidden="true">▦</span> Workspaces <span class="nav-state">Local</span></a>
+        <a class="nav-link" href="#settings-section"><span aria-hidden="true">⚙</span> Settings <span class="nav-state">Local</span></a>
         <a class="nav-link" href="#catalog-section"><span aria-hidden="true">◇</span> Modules & tools <span class="nav-state">Catalogue</span></a>
         <a class="nav-link" href="#functions-section"><span aria-hidden="true">ƒ</span> Functions <span class="nav-state">Catalogue</span></a>
         <button class="nav-link unavailable" type="button" disabled aria-describedby="planned-note"><span aria-hidden="true">◷</span> Jobs & activity <span class="nav-state">Planned</span></button>
@@ -80,6 +81,33 @@
           <div class="platform-status-card">
             <p id="platform-status-detail" class="service-detail" role="status" aria-live="polite">Use Check service above to request the authenticated platform status contract.</p>
             <ul id="platform-components" class="component-grid" aria-label="Platform component status"></ul>
+          </div>
+        </section>
+
+        <section class="section-block" id="settings-section" aria-labelledby="settings-heading">
+          <div class="section-heading">
+            <div><p class="eyebrow">LOCAL CONFIGURATION</p><h2 id="settings-heading">Settings</h2></div>
+            <span id="settings-state" class="status-pill unknown" role="status" aria-live="polite">UNKNOWN · Not loaded</span>
+          </div>
+          <div class="settings-card">
+            <div class="settings-controls">
+              <label for="settings-theme">Color theme</label>
+              <select id="settings-theme" disabled>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+              <label for="settings-page-size">Workspaces per page</label>
+              <input id="settings-page-size" type="number" min="10" max="200" step="1" value="50" disabled>
+              <div class="button-row">
+                <button id="settings-save" class="primary-button" type="button" disabled>Save settings</button>
+                <button id="settings-reload" class="secondary-button" type="button" disabled>Reload settings</button>
+              </div>
+              <p id="settings-detail" class="service-detail" role="status" aria-live="polite">Check the authenticated local service to load typed settings.</p>
+            </div>
+            <div class="settings-history-panel">
+              <h3>Recent revisions</h3>
+              <ul id="settings-history" class="settings-history" aria-label="Recent setting revisions"></ul>
+            </div>
           </div>
         </section>
 
