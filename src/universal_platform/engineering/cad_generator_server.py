@@ -14,8 +14,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from secrets import token_urlsafe
 
+from universal_platform.hardware.schematic_layout_store import (
+    SQLiteSchematicLayoutStore,
+)
 from universal_platform.hardware.schematic_store import SQLiteSchematicStore
-from universal_platform.hardware.schematic_layout_store import SQLiteSchematicLayoutStore
 
 from .cad_generator_http_api import (
     CADGeneratorHTTPServer,
