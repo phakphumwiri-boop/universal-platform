@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from math import isfinite
@@ -311,10 +311,14 @@ class DurableResourceAllocator:
         inspector,
         *,
         current_host_instance_id: str,
+        max_evidence_age: timedelta = timedelta(seconds=30),
+        allowed_clock_skew: timedelta = timedelta(seconds=2),
+        clock: Callable[[], datetime] | None = None,
     ) -> tuple[WorkerReconciliationResult, ...]:
         """Reconcile non-terminal worker leases before admitting new work.
 
-        ABSENT identities receive a durable recovered-release event. PRESENT
+        ABSENT identities receive a durable recovered-release event only when
+        their identity-bound evidence is fresh and not future-dated. PRESENT
         identities from this same host instance remain charged. PRESENT workers
         from another host and all UNKNOWN identities are quarantined. Existing
         quarantine is never cleared by startup reconciliation.
@@ -327,6 +331,13 @@ class DurableResourceAllocator:
             or "\x00" in current_host_instance_id
         ):
             raise ValueError("current_host_instance_id must be a non-empty NUL-free string")
+        if not isinstance(max_evidence_age, timedelta) or max_evidence_age <= timedelta(0):
+            raise ValueError("max_evidence_age must be a positive timedelta")
+        if not isinstance(allowed_clock_skew, timedelta) or allowed_clock_skew < timedelta(0):
+            raise ValueError("allowed_clock_skew must be a non-negative timedelta")
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be a trusted callable returning a timezone-aware datetime")
+        trusted_clock = clock if clock is not None else lambda: datetime.now(UTC)
         outcomes: list[WorkerReconciliationResult] = []
 
         def reconcile(records):
@@ -350,6 +361,18 @@ class DurableResourceAllocator:
                             evidence = candidate
                             status = candidate.status
                             reason = candidate.reason
+                            observed_at = candidate.observed_at.astimezone(UTC)
+                            current_time = trusted_clock()
+                            if (
+                                not isinstance(current_time, datetime)
+                                or current_time.tzinfo is None
+                                or current_time.utcoffset() is None
+                            ):
+                                raise ValueError("trusted clock must return a timezone-aware datetime")
+                            age = current_time.astimezone(UTC) - observed_at
+                            if age < -allowed_clock_skew or age > max_evidence_age:
+                                status = ProcessLiveness.UNKNOWN
+                                reason = "process liveness evidence is stale or from the future"
                         else:
                             status = ProcessLiveness.UNKNOWN
                             reason = "process inspector returned invalid or mismatched evidence"
