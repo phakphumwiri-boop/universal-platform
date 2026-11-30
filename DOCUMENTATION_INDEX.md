@@ -2,6 +2,11 @@
 
 
 # Documentation Index
+## Repository governance
+
+- [Repository Control Registry](docs/governance/REPOSITORY_CONTROL_REGISTRY.md) — current baseline, workstream completion matrix, dependencies, acceptance criteria and evidence rules.
+- [Branch Governance](docs/governance/BRANCH_GOVERNANCE.md) — branch classes, source-to-main policy, selective workstream promotion and lifecycle controls.
+
 
 - [Continuous Repository Execution](docs/execution/CONTINUOUS_REPOSITORY_EXECUTION.md) — live work ledger, eight delivery workstreams, acceptance rules and the complete Markdown inventory at its pinned baseline.
 
