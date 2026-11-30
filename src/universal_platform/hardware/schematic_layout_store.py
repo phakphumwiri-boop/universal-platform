@@ -11,6 +11,7 @@ from threading import RLock
 from typing import Any
 
 from universal_platform.engineering.errors import InvalidModelError
+
 from .schematic_layout import SchematicLayout
 
 class SchematicLayoutRevisionConflict(RuntimeError):
