@@ -568,3 +568,25 @@ def test_checkpoint_bound_rotation_replays_events_after_checkpoint_before_switch
     assert {lease.lease_id for lease in restarted.active_leases()} == {
         first.lease_id, second.lease_id
     }
+
+
+def test_allocator_refuses_implicit_single_file_segmented_mode_switch(tmp_path):
+    single = DurableResourceAllocator(tmp_path, capacity(), pool_id="mode-switch")
+    single.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    with pytest.raises(ValueError, match="explicit migration"):
+        DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="mode-switch", segmented_journal=True
+        )
+
+    segmented_root = tmp_path / "segmented"
+    segmented_root.mkdir()
+    segmented = DurableResourceAllocator(
+        segmented_root, capacity(), pool_id="mode-switch", segmented_journal=True
+    )
+    segmented.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    with pytest.raises(ValueError, match="segmented_journal=True"):
+        DurableResourceAllocator(segmented_root, capacity(), pool_id="mode-switch")
