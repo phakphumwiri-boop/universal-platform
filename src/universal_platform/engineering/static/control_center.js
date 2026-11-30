@@ -391,6 +391,8 @@
       ["control_center.theme", settingsTheme.value],
       ["control_center.workspace_page_size", Number(settingsPageSize.value)]
     ];
+    let saved = false;
+    let saveError = null;
     settingsSaving = true;
     settingsSaveButton.disabled = true;
     settingsReloadButton.disabled = true;
@@ -410,15 +412,21 @@
       }
       await loadSettings(token);
       await loadWorkspaces(token);
-      setSettingsState("ready", "READY · Settings saved", "The settings were persisted locally and the current workspace list was refreshed.");
+      saved = true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Settings could not be saved.";
+      saveError = error instanceof Error ? error.message : "Settings could not be saved.";
       await loadSettings(token);
-      setSettingsState("failed", "FAIL · Settings save rejected", message + " Reloaded the current server values; review them before retrying.");
     } finally {
       settingsSaving = false;
       settingsReloadButton.disabled = !activeToken;
       updateSettingsDirtyState();
+      if (saved) {
+        settingsSaveButton.disabled = true;
+        setSettingsState("ready", "READY · Settings saved", "The settings were persisted locally and the current workspace list was refreshed.");
+      } else if (saveError) {
+        settingsSaveButton.disabled = true;
+        setSettingsState("failed", "FAIL · Settings save rejected", saveError + " Reloaded the current server values; review them before retrying.");
+      }
     }
   }
 
