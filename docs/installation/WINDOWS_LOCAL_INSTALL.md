@@ -1,6 +1,6 @@
 # Windows Local Installation — CAD Generator and Control Center
 
-**Status:** local foreground launcher candidate, backed by the existing loopback-only CAD Generator API. This is a Python-installed local web application, not an MSI installer or Windows service.
+**Status:** one-click Windows start script backed by the existing loopback-only CAD Generator API. This is a Python-installed local web application, not an MSI installer or Windows service.
 
 ## Requirements
 
@@ -10,7 +10,7 @@
 
 ## Install from a repository checkout
 
-Open PowerShell in the repository root:
+For the simplest Windows launch, double-click `Start-UniversalPlatform.cmd` in the repository root. It checks for Python 3.11+, creates the repository virtual environment if missing, installs the editable package, starts the local service and opens the Control Center. The first launch needs network access to install the package. Keep the terminal window open while using the app.\n\nFor manual setup, open PowerShell in the repository root:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -37,7 +37,7 @@ up-cad-generator
 The launcher:
 - Binds only to `127.0.0.1`; there is no host/wildcard/LAN option.
 - Uses port `0` by default so Windows selects an available port. The actual port is printed at startup. A fixed port can be selected explicitly with `--port 8765`.
-- Opens no browser automatically. Copy the printed Control Center URL into your browser.
+- Opens no browser by default. Use `--open-browser` to open the Control Center in the default browser after the service is ready; if the browser cannot be started, the URL is printed for manual opening.
 - Generates a bearer token when `UP_CAD_BEARER_TOKEN` is not set. The token is printed once to stdout for the current process so it can be pasted into the Control Center's local token field. The launcher does not write it to an application file, URL, cookie or application audit log; however, terminal transcripts, shell logging, process supervisors or redirected stdout may capture it. Treat terminal output as secret and do not share it.
 - If `UP_CAD_BEARER_TOKEN` is supplied, it must contain at least 32 UTF-8 bytes and is not echoed to the console.
 - Stops and closes the listening socket when you press **Ctrl+C**.
@@ -46,7 +46,7 @@ The output includes both:
 - `http://127.0.0.1:<port>/` — CAD Generator workbench.
 - `http://127.0.0.1:<port>/control-center` — Control Center shell.
 
-Use `up-cad-generator --help` to see the supported arguments. The equivalent module command is `python -m universal_platform.engineering.cad_generator_server`.
+Use `up-cad-generator --help` to see the supported arguments. `Start-UniversalPlatform.cmd` is the one-click Windows entry point. The equivalent module command is `python -m universal_platform.engineering.cad_generator_server`.
 
 ## Persistent data
 
