@@ -3,6 +3,7 @@
 This package performs offline calculations and model validation only. It does
 not communicate with or control physical devices.
 """
+from .app_registry import AppDescriptor, AppRegistry, create_builtin_app_registry
 from .boolean_boundary_selection import (
     BooleanBoundarySelection,
     SelectedBoundaryFragment,
@@ -327,6 +328,8 @@ __all__ = [
     "SUPPORTED_MECHANISM_SCHEMA_VERSIONS",
     "TEMPERATURE",
     "TIME",
+    "AppDescriptor",
+    "AppRegistry",
     "AssembledBooleanComponent",
     "AxialStressSolver",
     "BRepBooleanOperation",
@@ -535,6 +538,7 @@ __all__ = [
     "certify_triangle_partition",
     "classify_point_against_mesh",
     "coplanar_triangle_intersection_kind",
+    "create_builtin_app_registry",
     "create_builtin_physics_module_bridge",
     "create_cad_generator_http_server",
     "estimate_nominal_mobility",

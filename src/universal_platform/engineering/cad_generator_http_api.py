@@ -19,6 +19,7 @@ from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .app_registry import AppRegistry, create_builtin_app_registry
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
 from .errors import InvalidModelError
@@ -446,6 +447,22 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
             raise _HTTPError(400, "UNEXPECTED_QUERY", "Query parameters are only accepted on GET")
         if self.command == "GET" and path == "/health":
             return 200, {"status": "READY", "service": "cad-generator", "api_version": "1.0"}
+
+        if path == "/v1/apps" or path.startswith("/v1/apps/"):
+            if self.command != "GET":
+                raise _HTTPError(405, "METHOD_NOT_ALLOWED", "The application registry is read-only")
+            if parsed.query:
+                raise _HTTPError(400, "UNEXPECTED_QUERY", "Application registry routes do not accept query parameters")
+            registry = self.server.app_registry
+            if path == "/v1/apps":
+                return 200, registry.snapshot()
+            app_id = path[len("/v1/apps/"):]
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", app_id):
+                raise _HTTPError(400, "INVALID_APP_ID", "app_id must be a stable lowercase kebab-case identifier")
+            try:
+                return 200, {"app": registry.get(app_id).to_dict(), "schema_version": registry.SCHEMA_VERSION}
+            except KeyError as exc:
+                raise _HTTPError(404, "APP_NOT_FOUND", "The requested application is not registered") from exc
 
         catalogue_collection_paths = {"/v1/modules", "/v1/functions", "/v1/tools"}
         if (path in catalogue_collection_paths or path.startswith("/v1/modules/")) and self.command != "GET":
@@ -1135,12 +1152,14 @@ class CADGeneratorHTTPServer(HTTPServer):
         workspace_store: SQLiteWorkspaceStore | None = None,
         module_registry: ModuleRegistry | None = None,
         settings_store: SQLiteSettingsStore | None = None,
+        app_registry: AppRegistry | None = None,
     ):
         self.generator_service = generator_service
         self.audit_log = audit_log
         self.workspace_store = workspace_store
         self.module_registry = module_registry
         self.settings_store = settings_store
+        self.app_registry = app_registry if app_registry is not None else create_builtin_app_registry()
         self.bearer_token = bearer_token
         self.max_request_bytes = max_request_bytes
         self.request_timeout_seconds = request_timeout_seconds
@@ -1168,6 +1187,7 @@ def create_cad_generator_http_server(
     workspace_store: SQLiteWorkspaceStore | None = None,
     module_registry: ModuleRegistry | None = None,
     settings_store: SQLiteSettingsStore | None = None,
+    app_registry: AppRegistry | None = None,
 ) -> CADGeneratorHTTPServer:
     """Create (but do not start) a loopback-only server; port 0 selects dynamically."""
     if not isinstance(generator_service, CADGeneratorService):
@@ -1180,6 +1200,8 @@ def create_cad_generator_http_server(
         raise TypeError("module_registry must be a ModuleRegistry or None")
     if settings_store is not None and not isinstance(settings_store, SQLiteSettingsStore):
         raise TypeError("settings_store must be a SQLiteSettingsStore or None")
+    if app_registry is not None and not isinstance(app_registry, AppRegistry):
+        raise TypeError("app_registry must be an AppRegistry or None")
     if not isinstance(bearer_token, str) or len(bearer_token.encode("utf-8")) < 32:
         raise ValueError("bearer_token must contain at least 32 UTF-8 bytes")
     if host != "127.0.0.1":
@@ -1199,7 +1221,7 @@ def create_cad_generator_http_server(
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,
-        module_registry, settings_store,
+        module_registry, settings_store, app_registry,
     )
 
 
