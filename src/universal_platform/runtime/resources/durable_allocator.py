@@ -10,6 +10,7 @@ from math import isfinite
 from pathlib import Path
 from uuid import uuid4
 
+from ..evidence.atomic_snapshot import AtomicSnapshotStore, SnapshotReference
 from ..evidence.jsonl_journal import JsonlHashChainJournal
 from ..process_identity import ProcessIdentity
 from ..process_reconciliation import (
@@ -103,6 +104,7 @@ class DurableResourceAllocator:
             max_record_bytes=max_record_bytes,
             max_store_bytes=max_store_bytes,
         )
+        self._snapshot_store = AtomicSnapshotStore(root)
 
         def initialize(records):
             if not records:
@@ -572,6 +574,57 @@ class DurableResourceAllocator:
         self._replay(records)
         return self._journal.verify()
 
+    def checkpoint(self) -> dict[str, object]:
+        """Append a verifiable snapshot of active and quarantined lease state.
+
+        This is a state-checkpoint event, not compaction: all prior history is
+        retained and replay still verifies the complete hash chain.
+        """
+        result: dict[str, object] = {}
+
+        def create(records):
+            self._validate_pool(records)
+            if not records:
+                raise ValueError("durable resource pool has no initialization event")
+            state, quarantined = self._replay(records)
+            previous = records[-1]
+            # Quarantined leases remain allocated, but are represented only in
+            # the quarantine collection so the checkpoint sets are disjoint.
+            active_leases = [
+                self._lease_payload(state[key])
+                for key in sorted(state)
+                if key not in quarantined
+            ]
+            quarantined_leases = [
+                {"lease_id": key, "reason": quarantined[key]}
+                for key in sorted(quarantined)
+            ]
+            snapshot = {
+                "pool_id": self.pool_id,
+                "schema_version": self._SCHEMA_VERSION,
+                "capacity": [item.to_dict() for item in self.capacity()],
+                "capacity_fingerprint": self._capacity_fingerprint,
+                "covered_sequence": previous["sequence"],
+                "covered_head_hash": previous["record_hash"],
+                "active_leases": active_leases,
+                "quarantined_leases": quarantined_leases,
+                "snapshot_created_at": datetime.now(UTC).isoformat(),
+            }
+            reference = self._snapshot_store.write(snapshot)
+            event = self._event("LEASE_STATE_CHECKPOINT", {
+                **snapshot,
+                "snapshot_filename": reference.filename,
+                "snapshot_sha256": reference.sha256,
+            })
+            result["event"] = event
+            return (event,)
+
+        appended = self._journal.append_transaction(create)
+        if len(appended) != 1:
+            raise RuntimeError("durable state checkpoint was not appended")
+        return appended[0]
+
+
     def _event(self, event_type: str, payload: dict[str, object]) -> dict[str, object]:
         return {
             "schema_version": self._SCHEMA_VERSION,
@@ -615,7 +668,7 @@ class DurableResourceAllocator:
     def _replay(self, records):
         state: dict[str, DurableResourceLease] = {}
         quarantined: dict[str, str] = {}
-        for record in records[1:]:
+        for index, record in enumerate(records[1:], start=1):
             event_type = record.get("event_type")
             lease_id = record.get("lease_id")
             if event_type == "LEASE_ACQUIRED":
@@ -746,6 +799,69 @@ class DurableResourceAllocator:
                     raise ValueError("durable journal operator force-release timestamps are stale or future-dated")
                 del state[lease_id]
                 del quarantined[lease_id]
+            elif event_type == "LEASE_STATE_CHECKPOINT":
+                previous = records[index - 1]
+                snapshot_filename = record.get("snapshot_filename")
+                # The original in-chain-only format duplicated quarantined
+                # leases in active_leases. New persisted snapshots keep the
+                # two collections disjoint while retaining the lease in state.
+                active_leases = [
+                    self._lease_payload(state[key])
+                    for key in sorted(state)
+                    if snapshot_filename is None or key not in quarantined
+                ]
+                quarantined_leases = [
+                    {"lease_id": key, "reason": quarantined[key]}
+                    for key in sorted(quarantined)
+                ]
+                legacy_snapshot = {
+                    "pool_id": self.pool_id,
+                    "schema_version": self._SCHEMA_VERSION,
+                    "covered_sequence": previous.get("sequence"),
+                    "covered_head_hash": previous.get("record_hash"),
+                    "active_leases": active_leases,
+                    "quarantined_leases": quarantined_leases,
+                }
+                if (
+                    record.get("pool_id") != self.pool_id
+                    or record.get("schema_version") != self._SCHEMA_VERSION
+                    or record.get("covered_sequence") != previous.get("sequence")
+                    or record.get("covered_head_hash") != previous.get("record_hash")
+                    or record.get("active_leases") != active_leases
+                    or record.get("quarantined_leases") != quarantined_leases
+                ):
+                    raise ValueError("durable journal state checkpoint is invalid")
+                if snapshot_filename is None:
+                    # Backward compatibility for the original in-chain-only checkpoint.
+                    legacy_digest = hashlib.sha256(
+                        json.dumps(legacy_snapshot, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                    ).hexdigest()
+                    if record.get("snapshot_sha256") != legacy_digest:
+                        raise ValueError("durable journal state checkpoint is invalid")
+                else:
+                    snapshot = {
+                        "pool_id": self.pool_id,
+                        "schema_version": self._SCHEMA_VERSION,
+                        "capacity": [item.to_dict() for item in self.capacity()],
+                        "capacity_fingerprint": self._capacity_fingerprint,
+                        "covered_sequence": previous.get("sequence"),
+                        "covered_head_hash": previous.get("record_hash"),
+                        "active_leases": active_leases,
+                        "quarantined_leases": quarantined_leases,
+                        "snapshot_created_at": record.get("snapshot_created_at"),
+                    }
+                    try:
+                        reference = SnapshotReference(
+                            filename=snapshot_filename,
+                            sha256=record.get("snapshot_sha256"),
+                            covered_sequence=record.get("covered_sequence"),
+                            covered_head_hash=record.get("covered_head_hash"),
+                        )
+                        persisted = self._snapshot_store.read(reference)
+                    except (TypeError, ValueError, OSError) as exc:
+                        raise ValueError("durable journal persisted checkpoint snapshot is invalid") from exc
+                    if persisted != snapshot or record.get("capacity_fingerprint") != self._capacity_fingerprint:
+                        raise ValueError("durable journal persisted checkpoint snapshot state mismatch")
             else:
                 raise ValueError(f"unsupported durable lease event: {event_type}")
         return state, quarantined
