@@ -222,12 +222,15 @@ class SegmentedJsonlHashChainJournal:
         previous_sequence = 0
         previous_hash = self._ZERO_HASH
         for index, segment in enumerate(manifest["segments"]):
+            # Validate each segment's own metadata before comparing it with the
+            # preceding chain head. This keeps malformed hashes distinguishable
+            # from a valid-but-discontinuous segment boundary.
+            journal = self._journal_for(segment)
             if (
                 segment["initial_sequence"] != previous_sequence
                 or segment["initial_hash"] != previous_hash
             ):
                 raise ValueError("journal segment anchor does not continue the previous chain")
-            journal = self._journal_for(segment)
             records = list(journal.read_all())
             sequence, _legacy_count, head_hash = journal.verify()
             if index:
