@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 from secrets import token_urlsafe
@@ -125,6 +126,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="IPv4 loopback port; 0 selects an available port (default)",
     )
+    parser.add_argument(
+        "--open-browser",
+        action="store_true",
+        help="open the Control Center in the default browser after startup",
+    )
     return parser
 
 
@@ -162,6 +168,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print("Bearer token loaded from UP_CAD_BEARER_TOKEN; value not echoed.", flush=True)
     print("Bound to 127.0.0.1 only. Press Ctrl+C to stop.", flush=True)
+    if args.open_browser:
+        try:
+            opened = webbrowser.open_new_tab(f"{origin}/control-center")
+        except (OSError, webbrowser.Error):
+            opened = False
+        if not opened:
+            print(
+                f"Browser could not be opened automatically; visit {origin}/control-center",
+                flush=True,
+            )
 
     try:
         server.serve_forever(poll_interval=0.5)
