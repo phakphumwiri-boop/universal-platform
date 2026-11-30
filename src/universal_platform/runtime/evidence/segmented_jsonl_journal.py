@@ -195,13 +195,26 @@ class SegmentedJsonlHashChainJournal:
             }
 
     def _journal_for(self, segment: dict[str, object]) -> JsonlHashChainJournal:
+        filename = segment["filename"]
+        path = self.root / filename
+        if path.is_symlink():
+            raise ValueError("journal segment must not be a symbolic link")
+        if path.exists() and not path.is_file():
+            raise ValueError("journal segment must be a regular file")
+        initial_hash = segment["initial_hash"]
+        if (
+            not isinstance(initial_hash, str)
+            or len(initial_hash) != 64
+            or any(character not in "0123456789abcdef" for character in initial_hash)
+        ):
+            raise ValueError("journal segment initial hash must be lowercase SHA-256 hex")
         return JsonlHashChainJournal(
             self.root,
-            filename=segment["filename"],
+            filename=filename,
             max_record_bytes=self.max_record_bytes,
             max_store_bytes=self.max_segment_bytes,
             initial_sequence=segment["initial_sequence"],
-            initial_hash=segment["initial_hash"],
+            initial_hash=initial_hash,
         )
 
     def _read_records_locked(self, manifest: dict[str, object]) -> list[dict[str, object]]:
