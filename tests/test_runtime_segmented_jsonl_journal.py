@@ -70,10 +70,7 @@ def test_segment_manifest_endpoint_tampering_is_detected(tmp_path):
     manifest_path = tmp_path / "test-pool.segments.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["segments"][0]["end_hash"] = "f" * 64
-    manifest_path.write_text(
-        json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
+    manifest_path.write_bytes(journal._canonical(manifest) + b"\n")
     with pytest.raises(ValueError, match="endpoint"):
         journal.verify()
 
@@ -144,9 +141,6 @@ def test_manifest_initial_hash_requires_lowercase_sha256_hex(tmp_path):
     manifest_path = tmp_path / "test-pool.segments.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["segments"][0]["initial_hash"] = "g" * 64
-    manifest_path.write_text(
-        json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n",
-        encoding="utf-8",
-    )
+    manifest_path.write_bytes(journal._canonical(manifest) + b"\n")
     with pytest.raises(ValueError, match="initial hash"):
         journal.verify()
