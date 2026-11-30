@@ -5,7 +5,7 @@
 ## Requirements
 
 - Windows 10/11, PowerShell, and Python 3.11 or newer.
-- The repository declares Python `>=3.11`; CI currently validates Python 3.12. Python 3.14 meets the declared minimum but is not yet a dedicated CI matrix target.
+- The repository declares Python `>=3.11`; CI validates the full suite on Python 3.12 and the Windows launcher tests on Python 3.14.
 - No paid service, cloud account, database server or third-party runtime dependency is required.
 
 ## Install from a repository checkout
