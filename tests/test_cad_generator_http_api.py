@@ -378,7 +378,9 @@ def test_diagnostics_endpoint_reports_known_and_unknown_sources(api):
     assert payload["schema_version"] == "1.0"
     assert payload["status"] == "PARTIAL"
     assert payload["audit_log"]["status"] == "VERIFIED"
-    assert payload["audit_log"]["event_count"] == 0
+    # The request-received audit event is committed before dispatch, so this
+    # authenticated diagnostics request is already present in its own snapshot.
+    assert payload["audit_log"]["event_count"] == 1
     assert payload["host_resources"]["status"] == "UNKNOWN"
     assert payload["runtime_health"]["status"] == "UNKNOWN"
     assert payload["log_analysis"]["status"] == "UNKNOWN"
