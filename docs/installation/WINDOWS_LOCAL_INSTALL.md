@@ -10,7 +10,9 @@
 
 ## Install from a repository checkout
 
-For the simplest Windows launch, double-click `Start-UniversalPlatform.cmd` in the repository root. It checks for Python 3.11+, creates the repository virtual environment if missing, installs the editable package, starts the local service and opens the Control Center. The first launch needs network access to install the package. Keep the terminal window open while using the app.\n\nFor manual setup, open PowerShell in the repository root:
+For the simplest Windows launch, double-click `Start-UniversalPlatform.cmd` in the repository root. It checks for Python 3.11+, creates the repository virtual environment if missing, installs the editable package, starts the local service and opens the Control Center. The first launch needs network access to install the package. Keep the terminal window open while using the app.
+
+For manual setup, open PowerShell in the repository root:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -31,7 +33,7 @@ To install the test and quality tools as well, use `python -m pip install -e ".[
 ## Start the local application
 
 ```powershell
-up-cad-generator
+up-cad-generator --open-browser
 ```
 
 The launcher:
