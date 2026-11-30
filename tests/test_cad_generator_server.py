@@ -50,9 +50,12 @@ def test_local_server_binds_loopback_with_dynamic_port_and_persistent_stores(tmp
         assert (data_path / "cad-api-audit.sqlite3").is_file()
         assert (data_path / "workspaces.sqlite3").is_file()
         assert (data_path / "settings.sqlite3").is_file()
+        assert (data_path / "schematics.sqlite3").is_file()
         assert server.workspace_store is not None
         assert server.workspace_store.list() == ()
         assert server.settings_store is not None
+        assert server.schematic_store is not None
+        assert server.schematic_store.list() == ()
         assert len(server.settings_store.list()) == 2
         assert server.settings_store.verify()[0] == 2
     finally:
@@ -96,6 +99,7 @@ def test_main_prints_generated_token_once_and_closes_server(monkeypatch, tmp_pat
     assert cad_generator_server.main(["--data-dir", str(tmp_path)]) == 0
     output = capsys.readouterr().out
     assert "http://127.0.0.1:54321/control-center" in output
+    assert "http://127.0.0.1:54321/schematic-editor" in output
     assert token in output
     assert state["closed"] is True
 
