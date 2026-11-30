@@ -1,4 +1,23 @@
 # Durable Journal Failure-Injection and Acceptance Matrix
+## Current implementation coverage (PR #4; CI pending)
+
+The following executable tests have been added on `feat/journal-segment-rotation`. Their status remains **pending exact-head CI**; no PASS is recorded here until the workflow result is complete.
+
+| Risk / acceptance | Executable test |
+|---|---|
+| Continuous global sequence/hash across segment boundary | `test_segment_rotation_preserves_global_sequence_and_hash_continuity` |
+| Verified transaction snapshot includes prior segments | `test_segment_transaction_receives_verified_records_from_all_segments` |
+| Segment count quota fails closed while active segment remains appendable | `test_segment_rotation_retention_quota_fails_closed_without_losing_append` |
+| Sealed manifest endpoint tampering | `test_segment_manifest_endpoint_tampering_is_detected` |
+| Concurrent writers across journal instances | `test_segmented_journal_serializes_concurrent_writers_across_instances` |
+| Crash/failure before manifest switch preserves old manifest authority | `test_manifest_switch_failure_keeps_previous_manifest_authoritative` |
+| Allocator checkpoint reference bound to segment anchor and restart lease preservation | `test_allocator_segment_rotation_preserves_leases_across_restart` |
+| State change after checkpoint but before segment switch is replayed | `test_checkpoint_bound_rotation_replays_events_after_checkpoint_before_switch` |
+| Implicit single-file/segmented mode switch rejected | `test_allocator_refuses_implicit_single_file_segmented_mode_switch` |
+
+These tests do not yet cover real power-loss behavior, automatic rotation thresholds, archive deletion/compaction, or every platform-specific crash point in the full matrix.
+
+
 
 **Status:** Required test specification; rows are not PASS until executable tests and CI evidence exist.  
 **Implementation under test:** `JsonlHashChainJournal`, `DurableResourceAllocator`, checkpoint persistence, segment rotation and archive retention.
