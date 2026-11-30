@@ -13,12 +13,19 @@ from universal_platform.engineering import (
     create_cad_generator_http_server,
 )
 from universal_platform.hardware.schematic import Component, Pin, SchematicModel
-from universal_platform.hardware.schematic_store import SQLiteSchematicStore
 from universal_platform.hardware.schematic_layout import (
-    ComponentPlacement, SchematicLayout, SchematicPoint, SymbolDefinition,
-    SymbolGraphic, SymbolGraphicKind, SymbolPin,
+    ComponentPlacement,
+    SchematicLayout,
+    SchematicPoint,
+    SymbolDefinition,
+    SymbolGraphic,
+    SymbolGraphicKind,
+    SymbolPin,
 )
-from universal_platform.hardware.schematic_layout_store import SQLiteSchematicLayoutStore
+from universal_platform.hardware.schematic_layout_store import (
+    SQLiteSchematicLayoutStore,
+)
+from universal_platform.hardware.schematic_store import SQLiteSchematicStore
 
 TOKEN = "schematic-api-test-token-" + ("x" * 32)
 
