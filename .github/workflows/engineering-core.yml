@@ -86,7 +86,8 @@ jobs:
 
 
   control-center-browser-e2e:
-    runs-on: ubuntu-latest
+    # Playwright's --with-deps package list is not yet compatible with Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
