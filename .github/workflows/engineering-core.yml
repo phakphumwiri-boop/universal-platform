@@ -101,3 +101,18 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Run authenticated Control Center browser E2E
         run: python -m pytest -q tests/test_cad_generator_http_api.py -k control_center_browser_e2e
+
+  windows-python-314-launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install package and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Validate local launcher on Python 3.14
+        run: python -m pytest -q tests/test_cad_generator_server.py
+
