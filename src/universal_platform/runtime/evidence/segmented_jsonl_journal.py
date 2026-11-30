@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
@@ -40,6 +41,18 @@ class SegmentedJsonlHashChainJournal:
             or any(not (char.isalnum() or char in "-_") for char in filename_prefix)
         ):
             raise ValueError("filename_prefix must contain only letters, digits, dash or underscore")
+        if (
+            isinstance(max_record_bytes, bool)
+            or not isinstance(max_record_bytes, int)
+            or max_record_bytes < 256
+        ):
+            raise ValueError("max_record_bytes must be an integer of at least 256")
+        if (
+            isinstance(max_segment_bytes, bool)
+            or not isinstance(max_segment_bytes, int)
+            or max_segment_bytes < max_record_bytes
+        ):
+            raise ValueError("max_segment_bytes must be at least max_record_bytes")
         if (
             isinstance(max_segments, bool)
             or not isinstance(max_segments, int)
@@ -335,7 +348,7 @@ class SegmentedJsonlHashChainJournal:
         else:
             os.close(descriptor)
         try:
-            os.replace(temporary, self._manifest_path)
+            self._replace_manifest(temporary, self._manifest_path)
             if os.name != "nt":
                 directory_fd = os.open(
                     self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
@@ -348,6 +361,23 @@ class SegmentedJsonlHashChainJournal:
             if temporary.exists():
                 temporary.unlink()
 
+    @staticmethod
+    def _replace_manifest(source: Path, destination: Path) -> None:
+        if os.name != "nt":
+            os.replace(source, destination)
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        move_file = kernel32.MoveFileExW
+        move_file.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+        move_file.restype = wintypes.BOOL
+        # MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+        if not move_file(str(source), str(destination), 0x1 | 0x8):
+            error = ctypes.get_last_error()
+            raise OSError(error, os.strerror(error), str(destination))
+
     @contextmanager
     def _cross_process_lock(self) -> Iterator[None]:
         if self._lock_path.is_symlink():
@@ -356,6 +386,8 @@ class SegmentedJsonlHashChainJournal:
         flags |= getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self._lock_path, flags, 0o600)
         try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("journal segment lock target must be a regular file")
             if os.fstat(descriptor).st_size == 0:
                 os.write(descriptor, b"0")
                 os.fsync(descriptor)
