@@ -535,7 +535,7 @@ def test_allocator_segment_rotation_retention_quota_fails_closed(tmp_path):
     allocator.allocate(
         "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
     )
-    allocator._journal.rotate()
+    allocator.rotate_journal()
     with pytest.raises(ValueError, match="retention quota"):
         allocator._journal.rotate()
     allocator.allocate(
