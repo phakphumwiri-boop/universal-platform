@@ -40,6 +40,7 @@ from .brep_multishell import (
     BRepMultiShellValidationResult,
     validate_brep_multishell_solid,
 )
+from .app_registry import AppDescriptor, AppRegistry, create_builtin_app_registry
 from .cad_generator_http_api import (
     CADAPIAuditIntegrityError,
     CADGeneratorHTTPServer,
@@ -318,6 +319,9 @@ from .triangle_intersection_events import (
 )
 
 __all__ = [
+    "AppDescriptor",
+    "AppRegistry",
+    "create_builtin_app_registry",
     "CURRENT",
     "DIMENSIONLESS",
     "LENGTH",
