@@ -41,7 +41,7 @@ A committed checkpoint snapshot must contain at least:
 
 The active and quarantined sets must be disjoint and deterministic. Every lease must retain all fields needed to reconstruct allocation accounting and worker identity. A supervised-worker lease must remain non-expiring and must retain host/worker identity. A checkpoint must not turn UNKNOWN liveness into release evidence.
 
-The allocator now writes a content-addressed immutable snapshot generation through `AtomicSnapshotStore` before appending its `LEASE_STATE_CHECKPOINT` event. The snapshot includes pinned capacity and fingerprint, active and quarantined leases, covered sequence/head and a timezone-aware creation timestamp. The event references the snapshot filename and digest; replay reads the referenced file and fails closed if it is missing, altered or inconsistent. The older in-chain-only checkpoint form remains readable for compatibility. This is **atomic snapshot persistence only**: the allocator still retains and replays the complete single-file journal; segment rotation, compaction, archive retention and active-segment manifests are not implemented.
+The allocator writes a content-addressed immutable snapshot generation through `AtomicSnapshotStore` before appending its `LEASE_STATE_CHECKPOINT` event. The snapshot includes pinned capacity and fingerprint, active and quarantined leases, covered sequence/head and a timezone-aware creation timestamp. The event references the snapshot filename and digest; replay reads the referenced file and fails closed if it is missing, altered or inconsistent. The older in-chain-only checkpoint form remains readable for compatibility. In opt-in segmented mode, the allocator then creates a `SEGMENT_STARTED` anchor bound to that checkpoint event and atomically switches the manifest. All sealed and active segments are still retained and fully replayed; the implementation does not compact or delete history. Checkpoint append and segment rotation are separate journal transactions: events appended in between remain in the sealed segment and are replayed, so this ordering is safe only while history is retained in full.
 
 ## 3. Segment anchor
 
@@ -57,7 +57,7 @@ The segment anchor itself receives the next monotonic sequence and links to the 
 
 ## 4. Commit and recovery ordering
 
-The rotation protocol must execute under the same exclusive pool lock used for admission and append:
+The current implementation takes the exclusive journal lock separately for checkpoint append and segment rotation. Intervening events remain in the retained prior segment and are replayed before the new segment anchor; this is not a compacting transition. Before any future history truncation or archive deletion, the protocol must be upgraded to one serialized pool-level rotation transaction. The complete target protocol is:
 
 1. Read and verify every record in the active chain; reconstruct pool state and pinned capacity.
 2. Build the canonical checkpoint from that verified state and the last covered sequence/hash.
@@ -68,7 +68,7 @@ The rotation protocol must execute under the same exclusive pool lock used for a
 7. Flush and fsync the new segment and its directory entry before switching the active-segment pointer/manifest.
 8. Preserve the previous segment as a read-only archive. Only after a fresh verification pass may the implementation mark rotation complete.
 
-The implementation must define the exact active-segment pointer and replacement protocol before coding it. A crash at any step must leave at least one complete, verifiable recovery path. Never infer success from the presence of a temporary file.
+The active-segment pointer is the canonical manifest, replaced only after the new segment anchor has been fsynced. The current failure path preserves the previous manifest as authoritative when replacement fails; an orphan segment is rejected rather than silently reused. Remaining work includes exhaustive injected failures at each step, directory-entry durability validation on every supported OS, deterministic orphan recovery policy, and real power-loss testing. Never infer success from the presence of a temporary file.
 
 ## 5. Replay algorithm
 
