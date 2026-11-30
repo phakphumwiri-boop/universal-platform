@@ -597,7 +597,7 @@ class DurableResourceAllocator:
         if not isinstance(self._journal, SegmentedJsonlHashChainJournal):
             raise RuntimeError("journal segment rotation requires segmented_journal=True")
         checkpoint = self.checkpoint()
-        rotation = self._journal.rotate()
+        rotation = self._journal.rotate(checkpoint_event=checkpoint)
         return {"checkpoint": checkpoint, **rotation}
 
     def checkpoint(self) -> dict[str, object]:
