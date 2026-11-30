@@ -22,6 +22,7 @@
         <a class="nav-link active" href="#overview" aria-current="page"><span aria-hidden="true">⌂</span> Overview</a>
         <a class="nav-link" href="#workspaces-section"><span aria-hidden="true">▦</span> Workspaces <span class="nav-state">Local</span></a>
         <a class="nav-link" href="#settings-section"><span aria-hidden="true">⚙</span> Settings <span class="nav-state">Local</span></a>
+        <a class="nav-link" href="#diagnostics-section"><span aria-hidden="true">◉</span> Diagnostics <span class="nav-state">Local</span></a>
         <a class="nav-link" href="#catalog-section"><span aria-hidden="true">◇</span> Modules & tools <span class="nav-state">Catalogue</span></a>
         <a class="nav-link" href="#functions-section"><span aria-hidden="true">ƒ</span> Functions <span class="nav-state">Catalogue</span></a>
         <button class="nav-link unavailable" type="button" disabled aria-describedby="planned-note"><span aria-hidden="true">◷</span> Jobs & activity <span class="nav-state">Planned</span></button>
@@ -108,6 +109,24 @@
               <h3>Recent revisions</h3>
               <ul id="settings-history" class="settings-history" aria-label="Recent setting revisions"></ul>
             </div>
+          </div>
+        </section>
+
+        <section class="section-block" id="diagnostics-section" aria-labelledby="diagnostics-heading">
+          <div class="section-heading">
+            <div><p class="eyebrow">LOCAL OBSERVABILITY</p><h2 id="diagnostics-heading">Diagnostics &amp; Activity</h2></div>
+            <div class="section-actions">
+              <span id="diagnostics-state" class="status-pill unknown" role="status" aria-live="polite">UNKNOWN · Not loaded</span>
+              <button id="diagnostics-refresh" class="secondary-button" type="button" disabled>Refresh report</button>
+            </div>
+          </div>
+          <p id="diagnostics-detail" class="service-detail" role="status" aria-live="polite">Authenticate with the local host to load diagnostic evidence and recent activity.</p>
+          <div id="diagnostics-components" class="diagnostic-grid" aria-label="Diagnostic component status"></div>
+          <div class="activity-panel">
+            <div class="panel-heading"><h3>Recent activity</h3><span class="panel-meta">Authenticated local API events</span></div>
+            <ol id="activity-list" class="activity-list" aria-label="Recent local activity">
+              <li class="empty-state">No activity loaded.</li>
+            </ol>
           </div>
         </section>
 

@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 
+from universal_platform.engineering.cad_generator_http_api import CADAPIAuditIntegrityError
 from universal_platform.engineering import (
     CADGeneratorService,
     SQLiteCADAPIAuditLog,
@@ -358,14 +359,71 @@ def test_platform_status_reports_only_verified_and_unknown_components(api):
     assert components["workspaces"]["status"] == "UNKNOWN"
     assert components["settings"]["status"] == "READY"
     assert components["jobs"]["status"] == "UNKNOWN"
-    assert components["diagnostics"]["status"] == "UNKNOWN"
-    assert components["audit-browser"]["status"] == "UNKNOWN"
+    assert components["diagnostics"]["status"] == "READY"
+    assert components["audit-browser"]["status"] == "READY"
     assert components["physical-device-io"]["status"] == "UNSUPPORTED"
     assert any("UNKNOWN components" in item for item in payload["limitations"])
 
     unauthorized_status, unauthorized = send(base, "/v1/platform/status", token=None)
     assert unauthorized_status == 401
     assert unauthorized["error"]["code"] == "UNAUTHORIZED"
+    assert audit.verify()
+
+
+def test_diagnostics_endpoint_reports_known_and_unknown_sources(api):
+    base, audit, _ = api
+    status, payload = send(base, "/v1/diagnostics")
+    assert status == 200
+    assert payload["schema_version"] == "1.0"
+    assert payload["status"] == "PARTIAL"
+    assert payload["audit_log"]["status"] == "VERIFIED"
+    assert payload["audit_log"]["event_count"] >= 1
+    assert payload["host_resources"]["status"] == "UNKNOWN"
+    assert payload["runtime_health"]["status"] == "UNKNOWN"
+    assert payload["log_analysis"]["status"] == "UNKNOWN"
+    assert "module-runtime" in payload["unknown_components"]
+    assert "jobs" in payload["unknown_components"]
+    assert any("Host resource metrics" in item for item in payload["limitations"])
+
+    unauthorized_status, unauthorized = send(base, "/v1/diagnostics", token=None)
+    assert unauthorized_status == 401
+    assert unauthorized["error"]["code"] == "UNAUTHORIZED"
+    bad_query_status, bad_query = send(base, "/v1/diagnostics?verbose=true")
+    assert bad_query_status == 400
+    assert bad_query["error"]["code"] == "UNEXPECTED_QUERY"
+    assert audit.verify()
+
+
+def test_activity_endpoint_returns_redacted_verified_recent_events(api):
+    base, audit, _ = api
+    status, payload = send(base, "/v1/activity?limit=2")
+    assert status == 200
+    assert payload["schema_version"] == "1.0"
+    assert payload["audit_integrity"] == "VERIFIED"
+    assert payload["limit"] == 2
+    assert len(payload["events"]) == 2
+    assert payload["events"][0]["sequence"] > payload["events"][1]["sequence"]
+    assert all("peer" not in event for event in payload["events"])
+    assert all("event_sha256" not in event for event in payload["events"])
+
+    unauthorized_status, unauthorized = send(base, "/v1/activity", token=None)
+    assert unauthorized_status == 401
+    assert unauthorized["error"]["code"] == "UNAUTHORIZED"
+    invalid_status, invalid = send(base, "/v1/activity?limit=201")
+    assert invalid_status == 400
+    assert invalid["error"]["code"] == "INVALID_LIMIT"
+    duplicate_status, duplicate = send(base, "/v1/activity?limit=2&limit=3")
+    assert duplicate_status == 400
+    assert duplicate["error"]["code"] == "INVALID_QUERY"
+    assert audit.verify()
+
+
+def test_diagnostics_and_activity_routes_are_read_only(api):
+    base, audit, _ = api
+    for path in ("/v1/platform/status", "/v1/diagnostics", "/v1/activity"):
+        status, payload = send(base, path, method="POST", body={})
+        assert status == 405
+        assert payload["error"]["code"] == "METHOD_NOT_ALLOWED"
     assert audit.verify()
 
 
@@ -588,6 +646,43 @@ def test_http_api_rejects_non_finite_or_invalid_request_timeouts(tmp_path, timeo
             bearer_token=TOKEN,
             request_timeout_seconds=timeout,
         )
+
+
+def test_api_audit_recent_returns_newest_first_and_rejects_invalid_limits(tmp_path):
+    audit = SQLiteCADAPIAuditLog(tmp_path / "audit.sqlite3")
+    for index in range(3):
+        audit.append(
+            request_id=f"request-{index}",
+            event=f"EVENT_{index}",
+            method="GET",
+            path=f"/event/{index}",
+            peer="127.0.0.1",
+        )
+
+    recent = audit.recent(limit=2)
+    assert [item["event"] for item in recent] == ["EVENT_2", "EVENT_1"]
+    assert [item["sequence"] for item in recent] == [3, 2]
+    assert all(len(item["event_sha256"]) == 64 for item in recent)
+    for invalid in (0, 201, True, 1.5, "2"):
+        with pytest.raises(ValueError, match="between 1 and 200"):
+            audit.recent(invalid)
+
+
+def test_api_audit_recent_fails_closed_when_history_is_tampered(tmp_path):
+    audit_path = tmp_path / "audit.sqlite3"
+    audit = SQLiteCADAPIAuditLog(audit_path)
+    audit.append(
+        request_id="request-1", event="REQUEST_RECEIVED", method="GET",
+        path="/health", peer="127.0.0.1",
+    )
+    import sqlite3
+    with sqlite3.connect(audit_path) as connection:
+        connection.execute(
+            "UPDATE cad_api_audit SET event_json = ? WHERE sequence = 1",
+            ('{"event":"tampered"}',),
+        )
+    with pytest.raises(CADAPIAuditIntegrityError, match="hash-chain verification"):
+        audit.recent(limit=10)
 
 
 def test_api_audit_chain_detects_modified_records(tmp_path):
@@ -1706,6 +1801,39 @@ def test_control_center_browser_e2e_saves_and_reloads_local_settings(workspace_a
             assert page.locator("#settings-theme").input_value() == "light"
             assert page.locator("#settings-page-size").input_value() == "20"
             assert page.locator("html").get_attribute("data-theme") == "light"
+        finally:
+            browser.close()
+    assert audit.verify()
+
+
+def test_control_center_browser_e2e_renders_diagnostics_and_recent_activity(workspace_api):
+    playwright = pytest.importorskip("playwright.sync_api")
+    base, audit, _store = workspace_api
+
+    with playwright.sync_playwright() as browser_runtime:
+        browser = browser_runtime.chromium.launch()
+        page = browser.new_page()
+        try:
+            page.goto(base + "/control-center", wait_until="networkidle")
+            page.locator("#service-token").fill(TOKEN)
+            page.get_by_role("button", name="Check service").click()
+            page.get_by_text("PARTIAL · Snapshot", exact=True).wait_for(timeout=5000)
+
+            diagnostics = page.locator("#diagnostics-components").inner_text()
+            assert "diagnostics" in diagnostics
+            assert "audit-browser" in diagnostics
+            assert "host" in diagnostics.lower() or "runtime" in diagnostics.lower()
+            activity = page.locator("#activity-list").inner_text()
+            assert "REQUEST_RECEIVED" in activity or "REQUEST_COMPLETED" in activity
+            assert "127.0.0.1" not in activity
+            assert page.get_by_role("button", name="Refresh report").is_enabled()
+
+            with page.expect_response(
+                lambda response: response.request.method == "GET" and
+                response.url.endswith("/v1/activity?limit=25")
+            ):
+                page.get_by_role("button", name="Refresh report").click()
+            page.get_by_text("PARTIAL · Snapshot", exact=True).wait_for(timeout=5000)
         finally:
             browser.close()
     assert audit.verify()

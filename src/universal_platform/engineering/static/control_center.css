@@ -219,3 +219,63 @@ input { width: 100%; min-height: 39px; padding: 9px 11px; border: 1px solid var(
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) { .settings-card { grid-template-columns: 1fr; } }
+
+
+.section-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.diagnostic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.diagnostic-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.diagnostic-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diagnostic-card-heading strong { color: var(--text); font-size: 11px; overflow-wrap: anywhere; }
+.diagnostic-status {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+.diagnostic-status.ready { color: var(--good); }
+.diagnostic-status.fail, .diagnostic-status.degraded { color: var(--bad); }
+.diagnostic-status.partial, .diagnostic-status.unknown { color: var(--warn); }
+.diagnostic-card p { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.activity-panel {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.panel-heading h3 { margin: 0; color: var(--text); font-size: 12px; }
+.panel-meta { color: var(--muted); font-size: 9px; }
+.activity-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.activity-list li {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-raised);
+  overflow-wrap: anywhere;
+}
+.activity-event-title { color: var(--text); font-size: 10px; font-weight: 700; }
+.activity-event-detail { color: var(--muted); font-size: 9px; line-height: 1.45; }
+.activity-list .empty-state { color: var(--muted); font-size: 10px; }
+@media (max-width: 680px) {
+  .section-actions { justify-content: flex-start; }
+  .panel-heading { align-items: flex-start; flex-direction: column; }
+}

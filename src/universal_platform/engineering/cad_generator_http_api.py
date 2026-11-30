@@ -188,6 +188,23 @@ class SQLiteCADAPIAuditLog:
         with closing(self._connect()) as connection:
             return int(connection.execute("SELECT COUNT(*) FROM cad_api_audit").fetchone()[0])
 
+    def recent(self, limit: int = 50) -> tuple[dict[str, Any], ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("audit event limit must be an integer between 1 and 200")
+        with self._lock:
+            if not self.verify():
+                raise CADAPIAuditIntegrityError("audit history failed hash-chain verification")
+            with closing(self._connect()) as connection:
+                rows = connection.execute(
+                    "SELECT sequence, event_json, event_sha256 "
+                    "FROM cad_api_audit ORDER BY sequence DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return tuple(
+            {"sequence": sequence, **json.loads(encoded), "event_sha256": digest}
+            for sequence, encoded, digest in rows
+        )
+
 
 class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
     server_version = "UniversalPlatformCADAPI/1.0"
@@ -305,6 +322,121 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
             raise _HTTPError(400, "INVALID_JSON_SHAPE", "Request body must be a JSON object")
         return value
 
+    def _platform_status_payload(self) -> dict[str, Any]:
+        workspace_component = {
+            "id": "workspaces",
+            "status": "UNKNOWN",
+            "reason": "No platform workspace service is configured on this host.",
+        }
+        if self.server.workspace_store is not None:
+            self.server.workspace_store.list(limit=1)
+            workspace_component = {
+                "id": "workspaces",
+                "status": "READY",
+                "evidence": "The configured durable workspace metadata store completed an authenticated read.",
+            }
+        settings_component = {
+            "id": "settings",
+            "status": "UNKNOWN",
+            "reason": "No local settings store is configured on this host.",
+        }
+        if self.server.settings_store is not None:
+            self.server.settings_store.list()
+            settings_component = {
+                "id": "settings",
+                "status": "READY",
+                "evidence": "The typed local settings store completed an authenticated read and integrity verification at startup.",
+            }
+        audit_verified = self.server.audit_log.verify()
+        audit_component = {
+            "id": "audit-browser",
+            "status": "READY" if audit_verified else "FAIL",
+            "evidence": (
+                "The append-only local API audit history passed hash-chain verification and is queryable."
+                if audit_verified else None
+            ),
+            "reason": (
+                None if audit_verified
+                else "The local API audit history failed hash-chain verification."
+            ),
+        }
+        return {
+            "status": "PARTIAL",
+            "api_version": "1.0",
+            "components": [
+                {
+                    "id": "cad-generator",
+                    "status": "READY",
+                    "evidence": "The authenticated platform status request reached the CAD Generator API host.",
+                },
+                {
+                    "id": "module-runtime",
+                    "status": "UNKNOWN",
+                    "reason": "ModuleRuntime is not wired into this CAD Generator server host.",
+                },
+                workspace_component,
+                settings_component,
+                {
+                    "id": "jobs",
+                    "status": "UNKNOWN",
+                    "reason": "No platform job service is configured on this host.",
+                },
+                {
+                    "id": "diagnostics",
+                    "status": "READY",
+                    "evidence": "A local diagnostic snapshot can be generated; unconfigured sources remain explicitly UNKNOWN.",
+                },
+                audit_component,
+                {
+                    "id": "physical-device-io",
+                    "status": "UNSUPPORTED",
+                    "reason": "This host does not expose physical device control.",
+                },
+            ],
+            "limitations": [
+                "This is a truthful integration inventory, not a platform-wide health guarantee.",
+                "UNKNOWN components were not probed and must not be treated as READY.",
+                "CAD Generator READY describes only this authenticated API host.",
+            ],
+        }
+
+    def _diagnostics_payload(self) -> dict[str, Any]:
+        platform = self._platform_status_payload()
+        components = platform["components"]
+        audit_component = next(item for item in components if item["id"] == "audit-browser")
+        audit_verified = audit_component["status"] == "READY"
+        unknown_components = [
+            item["id"] for item in components if item["status"] in {"UNKNOWN", "UNSUPPORTED"}
+        ]
+        return {
+            "schema_version": "1.0",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "status": "PARTIAL" if audit_verified else "DEGRADED",
+            "components": components,
+            "audit_log": {
+                "status": "VERIFIED" if audit_verified else "FAILED",
+                "event_count": self.server.audit_log.count(),
+            },
+            "host_resources": {
+                "status": "UNKNOWN",
+                "reason": "No OS-backed CPU, memory or disk metrics collector is configured on this host.",
+            },
+            "runtime_health": {
+                "status": "UNKNOWN",
+                "reason": "No runtime resource registry or health provider is attached to this API host.",
+            },
+            "log_analysis": {
+                "status": "UNKNOWN",
+                "reason": "No approved runtime log source is configured for analysis.",
+            },
+            "unknown_components": unknown_components,
+            "limitations": [
+                "This report covers only components registered with the local CAD Generator host.",
+                "Host resource metrics, runtime health and log analysis are UNKNOWN until their providers are configured.",
+                "A VERIFIED audit chain establishes integrity of recorded events, not the truth of external system state.",
+            ],
+        }
+
     def _dispatch(self) -> tuple[int, dict[str, Any]]:
         if self.command not in {"GET", "POST", "PUT"}:
             raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Only GET, POST and PUT are supported")
@@ -415,73 +547,49 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                 "limitations": ["No tools are advertised as executable."],
             }
 
+        if path in {"/v1/platform/status", "/v1/diagnostics", "/v1/activity"} and self.command != "GET":
+            raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Platform diagnostics and activity routes are read-only")
+
         if self.command == "GET" and path == "/v1/platform/status":
-            workspace_component = {
-                "id": "workspaces",
-                "status": "UNKNOWN",
-                "reason": "No platform workspace service is configured on this host.",
-            }
-            if self.server.workspace_store is not None:
-                self.server.workspace_store.list(limit=1)
-                workspace_component = {
-                    "id": "workspaces",
-                    "status": "READY",
-                    "evidence": "The configured durable workspace metadata store completed an authenticated read.",
+            if parsed.query:
+                raise _HTTPError(400, "UNEXPECTED_QUERY", "Platform status does not accept query parameters")
+            return 200, self._platform_status_payload()
+
+        if self.command == "GET" and path == "/v1/diagnostics":
+            if parsed.query:
+                raise _HTTPError(400, "UNEXPECTED_QUERY", "Diagnostics does not accept query parameters")
+            return 200, self._diagnostics_payload()
+
+        if self.command == "GET" and path == "/v1/activity":
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            if set(query) - {"limit"} or len(query.get("limit", [])) > 1:
+                raise _HTTPError(400, "INVALID_QUERY", "Activity accepts only one limit parameter")
+            try:
+                limit = int(query.get("limit", ["25"])[0])
+            except ValueError as exc:
+                raise _HTTPError(400, "INVALID_LIMIT", "Activity limit must be an integer") from exc
+            if not 1 <= limit <= 200:
+                raise _HTTPError(400, "INVALID_LIMIT", "Activity limit must be between 1 and 200")
+            events = self.server.audit_log.recent(limit=limit)
+            safe_events = [
+                {
+                    "sequence": item["sequence"],
+                    "timestamp": item["timestamp"],
+                    "request_id": item["request_id"],
+                    "event": item["event"],
+                    "method": item["method"],
+                    "path": item["path"],
+                    "status": item["status"],
+                    "outcome": item["outcome"],
                 }
-            settings_component = {
-                "id": "settings",
-                "status": "UNKNOWN",
-                "reason": "No local settings store is configured on this host.",
-            }
-            if self.server.settings_store is not None:
-                self.server.settings_store.list()
-                settings_component = {
-                    "id": "settings",
-                    "status": "READY",
-                    "evidence": "The typed local settings store completed an authenticated read and integrity verification at startup.",
-                }
+                for item in events
+            ]
             return 200, {
-                "status": "PARTIAL",
-                "api_version": "1.0",
-                "components": [
-                    {
-                        "id": "cad-generator",
-                        "status": "READY",
-                        "evidence": "The authenticated platform status request reached the CAD Generator API host.",
-                    },
-                    {
-                        "id": "module-runtime",
-                        "status": "UNKNOWN",
-                        "reason": "ModuleRuntime is not wired into this CAD Generator server host.",
-                    },
-                    workspace_component,
-                    settings_component,
-                    {
-                        "id": "jobs",
-                        "status": "UNKNOWN",
-                        "reason": "No platform job service is configured on this host.",
-                    },
-                    {
-                        "id": "diagnostics",
-                        "status": "UNKNOWN",
-                        "reason": "No platform diagnostics aggregator is configured on this host.",
-                    },
-                    {
-                        "id": "audit-browser",
-                        "status": "UNKNOWN",
-                        "reason": "The local API audit log is append-only and has no platform audit query service.",
-                    },
-                    {
-                        "id": "physical-device-io",
-                        "status": "UNSUPPORTED",
-                        "reason": "This host does not expose physical device control.",
-                    },
-                ],
-                "limitations": [
-                    "This is a truthful integration inventory, not a platform-wide health guarantee.",
-                    "UNKNOWN components were not probed and must not be treated as READY.",
-                    "CAD Generator READY describes only this authenticated API host.",
-                ],
+                "schema_version": "1.0",
+                "audit_integrity": "VERIFIED",
+                "limit": limit,
+                "count": len(safe_events),
+                "events": safe_events,
             }
 
         if path == "/v1/settings":
@@ -976,6 +1084,9 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         except (InvalidModelError, ValueError, TypeError) as exc:
             status, outcome = 400, "INVALID_REQUEST"
             payload = {"error": {"code": outcome, "message": str(exc)}}
+        except CADAPIAuditIntegrityError:
+            status, outcome = 503, "AUDIT_INTEGRITY_ERROR"
+            payload = {"error": {"code": outcome, "message": "API audit history failed integrity validation"}}
         except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError):
             status, outcome = 500, "STORAGE_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "Stored engineering data failed integrity validation"}}
