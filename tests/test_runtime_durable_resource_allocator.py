@@ -500,3 +500,45 @@ def test_allocator_checkpoint_persisted_snapshot_rejects_tampering(tmp_path):
 
     with pytest.raises(ValueError, match="persisted checkpoint snapshot is invalid"):
         DurableResourceAllocator(tmp_path, capacity(), pool_id="tampered-snapshot")
+
+
+def test_allocator_segment_rotation_preserves_leases_across_restart(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-allocator", segmented_journal=True
+    )
+    first = allocator.allocate(
+        "owner-one", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    rotation = allocator.rotate_journal()
+    assert rotation["segment_number"] == 2
+    second = allocator.allocate(
+        "owner-two", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    restarted = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-allocator", segmented_journal=True
+    )
+    assert {lease.lease_id for lease in restarted.active_leases()} == {
+        first.lease_id, second.lease_id
+    }
+    assert restarted.verify()[0] >= rotation["anchor_sequence"] + 1
+    assert any(
+        event["event_type"] == "SEGMENT_STARTED"
+        for event in restarted._journal.read_all()
+    )
+
+
+def test_allocator_segment_rotation_retention_quota_fails_closed(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-retention",
+        segmented_journal=True, max_journal_segments=2
+    )
+    allocator.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    allocator._journal.rotate()
+    with pytest.raises(ValueError, match="retention quota"):
+        allocator._journal.rotate()
+    allocator.allocate(
+        "owner-two", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    assert len(allocator.active_leases()) == 2
