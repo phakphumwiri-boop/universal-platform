@@ -6,7 +6,7 @@
   const ercButton = byId("erc"), findings = byId("findings"), summary = byId("erc-summary");
   const canvas = byId("schematic-canvas"), canvasHelp = byId("canvas-help");
   const NS = "http://www.w3.org/2000/svg";
-  let currentRevision = null, loadedId = null, selectedPin = null;
+  let currentRevision = null, loadedId = null, selectedPin = null, layoutRevision = null;
   const positions = new Map();
   source.value = JSON.stringify({schema_version:"1.0",components:[],nets:[]}, null, 2);
 
@@ -29,14 +29,60 @@
     }
     return payload;
   }
-  function setDocument(payload) {
+  function setDocument(payload, preservePositions = false) {
     source.value = JSON.stringify(payload.schematic, null, 2);
     currentRevision = payload.revision; loadedId = payload.schematic_id;
-    positions.clear(); selectedPin = null;
+    if (!preservePositions) { positions.clear(); layoutRevision = null; }
+    selectedPin = null;
+    byId("save-layout").disabled = false;
     revision.textContent = "Loaded " + loadedId + " · revision " + currentRevision + " · SHA-256 " + payload.content_sha256;
     saveButton.disabled = false; ercButton.disabled = false;
     findings.replaceChildren(); summary.textContent = "Document loaded. Run ERC to inspect modeled electrical rules.";
     drawCanvas(payload.schematic);
+  }
+  function buildLayout(model) {
+    const symbols = new Map(), placements = [], netRoutes = [];
+    model.components.forEach((component, index) => {
+      const position = positions.get(component.component_id) || {x:110+(index%3)*300,y:110+Math.floor(index/3)*150};
+      const count = component.pins.length, rows = Math.max(1, Math.ceil(count / 2));
+      const height = Math.max(12, rows * 4 + 4);
+      if (!symbols.has(component.symbol_id)) {
+        const pins = component.pins.map((pin, pinIndex) => {
+          const left = pinIndex % 2 === 0;
+          const row = Math.floor(pinIndex / 2);
+          return {number:pin.number,local_position:{x_mm:left?-14:14,y_mm:(row-(rows-1)/2)*4}};
+        });
+        symbols.set(component.symbol_id, {
+          symbol_id:component.symbol_id,width_mm:28,height_mm:height,pins,
+          graphics:[{graphic_id:"body",kind:"RECTANGLE",points:[
+            {x_mm:-6,y_mm:-height/2+1},{x_mm:6,y_mm:height/2-1}
+          ]}]
+        });
+      }
+      placements.push({component_id:component.component_id,x_mm:position.x/5,y_mm:position.y/5,rotation_rad:0});
+    });
+    model.nets.forEach((net) => {
+      const terminals = net.terminals || [];
+      if (terminals.length < 2) return;
+      for (let index=1; index<terminals.length; index++) {
+        netRoutes.push({
+          route_id:"route."+net.net_id.replace(/[^a-z0-9._/-]/g,"-")+"."+index,
+          net_id:net.net_id,start_pin:terminals[0],end_pin:terminals[index],waypoints:[]
+        });
+      }
+    });
+    return {schema_version:"1.0",layout_id:"layout."+loadedId,page_width_mm:200,page_height_mm:120,
+      symbols:[...symbols.values()],component_placements:placements,net_routes:netRoutes};
+  }
+  async function loadLayout() {
+    if (!loadedId || currentRevision === null) throw new Error("Save or load the schematic before loading its layout.");
+    const payload = await request("/v1/schematics/"+encodeURIComponent(loadedId)+"/layout","GET");
+    positions.clear();
+    payload.layout.component_placements.forEach(item=>positions.set(item.component_id,{x:item.x_mm*5,y:item.y_mm*5}));
+    layoutRevision = payload.revision;
+    drawCanvas(modelFromEditor());
+    canvasHelp.textContent = "Loaded persistent layout revision "+layoutRevision+".";
+    return payload;
   }
   function svg(tag, attrs, parent) {
     const node = document.createElementNS(NS, tag);
@@ -144,12 +190,12 @@
     const id=documentId.value.trim();
     if (!token.value.trim() || !validId(id)) return setStatus("Enter a token and a valid document ID.","error");
     setStatus("Loading schematic…");
-    try { setDocument(await request("/v1/schematics/"+encodeURIComponent(id),"GET")); setStatus("Schematic loaded from local SQLite storage.","success"); }
+    try { setDocument(await request("/v1/schematics/"+encodeURIComponent(id),"GET")); try { await loadLayout(); setStatus("Schematic and persistent layout loaded.","success"); } catch(layoutError) { if (!String(layoutError.message).startsWith("SCHEMATIC_LAYOUT_NOT_FOUND")) throw layoutError; setStatus("Schematic loaded. Arrange symbols and save a new layout.","success"); } }
     catch(error) {
       if (String(error.message).startsWith("SCHEMATIC_NOT_FOUND")) {
         currentRevision=null; loadedId=id; positions.clear();
         revision.textContent="New document · first save will create revision 1";
-        saveButton.disabled=false; ercButton.disabled=true;
+        saveButton.disabled=false; ercButton.disabled=true; byId("save-layout").disabled=true; layoutRevision=null;
         source.value=JSON.stringify({schema_version:"1.0",components:[],nets:[]},null,2); drawCanvas(modelFromEditor());
         setStatus("No saved document with this ID. Add components and save the new schematic.","success");
       } else setStatus(error.message,"error");
@@ -175,8 +221,24 @@
     try{
       const model=modelFromEditor(); setStatus("Validating and saving revision…");
       const payload=await request("/v1/schematics/"+encodeURIComponent(id),"PUT",{schematic:model,expected_revision:loadedId===id?currentRevision:null});
-      setDocument(payload); setStatus("Saved revision "+payload.revision+".","success");
+      setDocument(payload,true); setStatus("Saved revision "+payload.revision+". Layout positions remain available; save layout separately.","success");
     }catch(error){setStatus(error.message,"error");}
+  });
+  byId("save-layout").addEventListener("click",async()=>{
+    if(!loadedId||currentRevision===null)return setStatus("Save the schematic document before saving its layout.","error");
+    try{
+      const model=modelFromEditor(), layout=buildLayout(model);
+      const payload=await request("/v1/schematics/"+encodeURIComponent(loadedId)+"/layout","PUT",{
+        layout,expected_revision:layoutRevision
+      });
+      layoutRevision=payload.revision;
+      setStatus("Saved persistent layout revision "+layoutRevision+".","success");
+      canvasHelp.textContent="Layout revision "+layoutRevision+" stored in SQLite.";
+    }catch(error){setStatus(error.message,"error");}
+  });
+  byId("load-layout").addEventListener("click",async()=>{
+    try{await loadLayout();setStatus("Persistent layout loaded.","success");}
+    catch(error){setStatus(error.message,"error");}
   });
   ercButton.addEventListener("click",async()=>{
     const id=documentId.value.trim();
@@ -200,5 +262,5 @@
     const enabled=token.value.trim().length>=32; byId("load").disabled=!enabled;
     if(!enabled)setStatus("Enter the local API token to connect.");
   });
-  byId("load").disabled=true; drawCanvas({components:[],nets:[]});
+  byId("load").disabled=true; byId("save-layout").disabled=true; drawCanvas({components:[],nets:[]});
 })();
