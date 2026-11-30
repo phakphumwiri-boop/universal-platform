@@ -395,6 +395,39 @@ def test_startup_reconciliation_quarantines_stale_or_future_absent_evidence(tmp_
     )
 
 
+def test_startup_reconciliation_rechecks_absent_evidence_at_transaction_commit(tmp_path):
+    original = DurableResourceAllocator(tmp_path, capacity(), pool_id="startup-commit-stale")
+    lease = original.allocate_worker(
+        "runtime",
+        (ResourceMetric("cpu.cores", 1, "cores"),),
+        host_instance_id="host-old",
+        worker_id="worker-old",
+    )
+    original.bind_process_identity(
+        lease.lease_id,
+        worker_identity(worker_id="worker-old", host_instance_id="host-old"),
+    )
+    restarted = DurableResourceAllocator(tmp_path, capacity(), pool_id="startup-commit-stale")
+    captured = datetime(2026, 11, 30, tzinfo=UTC)
+    clock_values = iter((captured, captured + timedelta(seconds=31)))
+    outcome = restarted.reconcile_startup(
+        StaticProcessInspector(ProcessLiveness.ABSENT, observed_at=captured),
+        current_host_instance_id="host-new",
+        max_evidence_age=timedelta(seconds=30),
+        clock=lambda: next(clock_values),
+    )[0]
+
+    assert outcome.status is ProcessLiveness.UNKNOWN
+    assert outcome.action == "quarantined"
+    assert "before durable commit" in (outcome.reason or "")
+    assert restarted.active_leases() == (lease,)
+    assert restarted.quarantined_leases()[0][0] == lease
+    assert not any(
+        item["event_type"] == "LEASE_RECOVERED_RELEASED"
+        for item in restarted._journal.read_all()
+    )
+
+
 def test_startup_reconciliation_rejects_invalid_freshness_policy(tmp_path):
     allocator = DurableResourceAllocator(tmp_path, capacity(), pool_id="startup-invalid-policy")
     with pytest.raises(ValueError, match="max_evidence_age"):

@@ -344,6 +344,7 @@ class DurableResourceAllocator:
             self._validate_pool(records)
             state, quarantined = self._replay(records)
             events = []
+            pending_releases: list[tuple[str, ProcessLivenessEvidence]] = []
             for lease_id, lease in sorted(state.items()):
                 if lease.lease_kind != "supervised_worker":
                     continue
@@ -386,10 +387,7 @@ class DurableResourceAllocator:
                     ))
                     continue
                 if status is ProcessLiveness.ABSENT and evidence is not None:
-                    events.append(self._event("LEASE_RECOVERED_RELEASED", {
-                        "lease_id": lease_id,
-                        "evidence": evidence.to_dict(),
-                    }))
+                    pending_releases.append((lease_id, evidence))
                     outcomes.append(WorkerReconciliationResult(
                         lease_id, status, "released", reason, evidence
                     ))
@@ -411,6 +409,41 @@ class DurableResourceAllocator:
                     outcomes.append(WorkerReconciliationResult(
                         lease_id, status, "quarantined", quarantine_reason, evidence
                     ))
+            if pending_releases:
+                commit_time = trusted_clock()
+                if (
+                    not isinstance(commit_time, datetime)
+                    or commit_time.tzinfo is None
+                    or commit_time.utcoffset() is None
+                ):
+                    raise ValueError("trusted clock must return a timezone-aware datetime")
+                committed_at = commit_time.astimezone(UTC)
+                for lease_id, evidence in pending_releases:
+                    age = committed_at - evidence.observed_at.astimezone(UTC)
+                    if age < -allowed_clock_skew or age > max_evidence_age:
+                        quarantine_reason = (
+                            "startup reconciliation: process liveness evidence became stale "
+                            "or future-dated before durable commit"
+                        )
+                        events.append(self._event("LEASE_QUARANTINED", {
+                            "lease_id": lease_id,
+                            "reason": quarantine_reason,
+                        }))
+                        for index, outcome in enumerate(outcomes):
+                            if outcome.lease_id == lease_id:
+                                outcomes[index] = WorkerReconciliationResult(
+                                    lease_id,
+                                    ProcessLiveness.UNKNOWN,
+                                    "quarantined",
+                                    quarantine_reason,
+                                    evidence,
+                                )
+                                break
+                    else:
+                        events.append(self._event("LEASE_RECOVERED_RELEASED", {
+                            "lease_id": lease_id,
+                            "evidence": evidence.to_dict(),
+                        }))
             return tuple(events)
 
         self._journal.append_transaction(reconcile)
