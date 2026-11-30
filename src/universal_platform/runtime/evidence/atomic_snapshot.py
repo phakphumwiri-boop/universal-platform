@@ -164,7 +164,7 @@ class AtomicSnapshotStore:
             raise ValueError("snapshot exceeds the configured byte limit")
         raw = path.read_bytes()
         if not raw.endswith(b"\n"):
-            raise ValueError("checkpoint snapshot is incomplete")
+            raise ValueError("checkpoint snapshot is not canonical JSON (missing terminal newline)")
         try:
             envelope = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
