@@ -59,12 +59,6 @@ class SegmentedJsonlHashChainJournal:
             or max_segments < 2
         ):
             raise ValueError("max_segments must be an integer of at least 2")
-        if (
-            isinstance(max_segment_bytes, bool)
-            or not isinstance(max_segment_bytes, int)
-            or max_segment_bytes < max_record_bytes
-        ):
-            raise ValueError("max_segment_bytes must be at least max_record_bytes")
         self.filename_prefix = filename_prefix
         self.max_record_bytes = max_record_bytes
         self.max_segment_bytes = max_segment_bytes
