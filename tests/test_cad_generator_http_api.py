@@ -1161,6 +1161,7 @@ def workspace_api(tmp_path):
     )
     audit = SQLiteCADAPIAuditLog(tmp_path / "workspace-api-audit.sqlite3")
     store = SQLiteWorkspaceStore(tmp_path / "workspaces.sqlite3")
+    settings_store = SQLiteSettingsStore(tmp_path / "settings.sqlite3")
     physics_bridge = create_builtin_physics_module_bridge()
     server = create_cad_generator_http_server(
         service,
@@ -1168,6 +1169,7 @@ def workspace_api(tmp_path):
         bearer_token=TOKEN,
         workspace_store=store,
         module_registry=physics_bridge.registry,
+        settings_store=settings_store,
     )
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1315,6 +1317,8 @@ def test_workspace_http_api_requires_authentication_and_reports_verified_status(
     components = {item["id"]: item for item in platform["components"]}
     assert components["workspaces"]["status"] == "READY"
     assert "authenticated read" in components["workspaces"]["evidence"]
+    assert components["settings"]["status"] == "READY"
+    assert "authenticated read" in components["settings"]["evidence"]
     assert platform["status"] == "PARTIAL"
     assert audit.verify()
 
@@ -1660,4 +1664,47 @@ def test_settings_api_history_and_restore_are_append_only(api):
     assert [item["value"] for item in final_history["history"]] == [
         "dark", "light", "dark"
     ]
+    assert audit.verify()
+
+
+def test_control_center_browser_e2e_saves_and_reloads_local_settings(workspace_api):
+    playwright = pytest.importorskip("playwright.sync_api")
+    base, audit, _store = workspace_api
+
+    with playwright.sync_playwright() as browser_runtime:
+        browser = browser_runtime.chromium.launch()
+        page = browser.new_page()
+        try:
+            page.goto(base + "/control-center", wait_until="networkidle")
+            page.locator("#service-token").fill(TOKEN)
+            page.get_by_role("button", name="Check service").click()
+            page.get_by_text("READY · Settings loaded", exact=True).wait_for(timeout=5000)
+
+            assert page.locator("#settings-theme").input_value() == "dark"
+            assert page.locator("#settings-page-size").input_value() == "50"
+            page.locator("#settings-theme").select_option("light")
+            page.locator("#settings-page-size").fill("20")
+            assert page.get_by_role("button", name="Save settings").is_enabled()
+
+            with page.expect_response(
+                lambda response: response.request.method == "GET" and
+                response.url.endswith("/v1/workspaces?limit=20&offset=0")
+            ):
+                page.get_by_role("button", name="Save settings").click()
+
+            page.get_by_text("READY · Settings saved", exact=True).wait_for(timeout=5000)
+            assert page.locator("html").get_attribute("data-theme") == "light"
+            assert page.locator("#settings-page-size").input_value() == "20"
+            assert "control_center.theme · r2 · light" in page.locator("#settings-history").inner_text()
+            assert "control_center.workspace_page_size · r2 · 20" in page.locator("#settings-history").inner_text()
+
+            page.reload(wait_until="networkidle")
+            page.locator("#service-token").fill(TOKEN)
+            page.get_by_role("button", name="Check service").click()
+            page.get_by_text("READY · Settings loaded", exact=True).wait_for(timeout=5000)
+            assert page.locator("#settings-theme").input_value() == "light"
+            assert page.locator("#settings-page-size").input_value() == "20"
+            assert page.locator("html").get_attribute("data-theme") == "light"
+        finally:
+            browser.close()
     assert audit.verify()
