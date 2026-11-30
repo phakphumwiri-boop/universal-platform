@@ -21,6 +21,7 @@
       <nav class="navigation" aria-label="Platform">
         <a class="nav-link active" href="#overview" aria-current="page"><span aria-hidden="true">⌂</span> Overview</a>
         <a class="nav-link" href="#workspaces-section"><span aria-hidden="true">▦</span> Workspaces <span class="nav-state">Local</span></a>
+        <a class="nav-link" href="#apps-section"><span aria-hidden="true">▣</span> Applications <span class="nav-state">Registry</span></a>
         <a class="nav-link" href="#settings-section"><span aria-hidden="true">⚙</span> Settings <span class="nav-state">Local</span></a>
         <a class="nav-link" href="#diagnostics-section"><span aria-hidden="true">◉</span> Diagnostics <span class="nav-state">Local</span></a>
         <a class="nav-link" href="#catalog-section"><span aria-hidden="true">◇</span> Modules & tools <span class="nav-state">Catalogue</span></a>
@@ -82,6 +83,19 @@
           <div class="platform-status-card">
             <p id="platform-status-detail" class="service-detail" role="status" aria-live="polite">Use Check service above to request the authenticated platform status contract.</p>
             <ul id="platform-components" class="component-grid" aria-label="Platform component status"></ul>
+          </div>
+        </section>
+
+        <section class="section-block" id="apps-section" aria-labelledby="apps-heading">
+          <div class="section-heading">
+            <div><p class="eyebrow">APPLICATION INVENTORY</p><h2 id="apps-heading">Applications &amp; Workbenches</h2></div>
+            <span id="apps-state" class="status-pill unknown" role="status" aria-live="polite">UNKNOWN · Not loaded</span>
+          </div>
+          <div class="platform-status-card">
+            <p id="apps-detail" class="service-detail" role="status" aria-live="polite">Authenticate with the local host to read its registered applications and workbench availability.</p>
+            <ul id="app-list" class="component-grid" aria-label="Registered applications and workbenches">
+              <li class="empty-state">UNKNOWN · Application registry not loaded.</li>
+            </ul>
           </div>
         </section>
 
