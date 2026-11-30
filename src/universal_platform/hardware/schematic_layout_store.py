@@ -11,14 +11,16 @@ from threading import RLock
 from typing import Any
 
 from universal_platform.engineering.errors import InvalidModelError
-
 from .schematic_layout import SchematicLayout
+
 
 class SchematicLayoutRevisionConflict(RuntimeError):
     """Raised when a layout write does not match its expected revision."""
 
+
 class SchematicLayoutStoreIntegrityError(RuntimeError):
     """Raised when persisted layout content fails integrity verification."""
+
 
 class SQLiteSchematicLayoutStore:
     """Revisioned layout snapshots stored alongside schematic documents."""
@@ -66,16 +68,24 @@ class SQLiteSchematicLayoutStore:
         canonical = json.dumps(layout.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         if canonical != encoded:
             raise SchematicLayoutStoreIntegrityError("stored schematic layout snapshot is not canonical")
-        return {"schematic_id": schematic_id, "revision": revision, "updated_at": updated_at,
-                "content_sha256": digest, "layout": layout.to_dict()}
+        return {
+            "schematic_id": schematic_id,
+            "revision": revision,
+            "updated_at": updated_at,
+            "content_sha256": digest,
+            "layout": layout.to_dict(),
+        }
 
     def save(self, schematic_id: str, layout: SchematicLayout, *, expected_revision: int | None) -> dict[str, Any]:
         if not isinstance(schematic_id, str) or not schematic_id or len(schematic_id) > 128:
             raise ValueError("schematic_id must be non-empty text of at most 128 characters")
-        if expected_revision is not None and (isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 1):
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 1
+        ):
             raise ValueError("expected_revision must be None or a positive integer")
         encoded, digest = self._encode(layout)
         from datetime import UTC, datetime
+
         updated_at = datetime.now(UTC).isoformat()
         with self._lock, closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -83,20 +93,28 @@ class SQLiteSchematicLayoutStore:
             current = row[0] if row else None
             if current != expected_revision:
                 connection.execute("ROLLBACK")
-                raise SchematicLayoutRevisionConflict(f"layout revision conflict: expected {expected_revision}, current {current}")
+                raise SchematicLayoutRevisionConflict(
+                    f"layout revision conflict: expected {expected_revision}, current {current}"
+                )
             revision = 1 if current is None else current + 1
-            connection.execute("""INSERT INTO schematic_layouts
+            connection.execute(
+                """INSERT INTO schematic_layouts
                 (schematic_id, revision, snapshot_json, content_sha256, updated_at)
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(schematic_id) DO UPDATE SET revision=excluded.revision,
                 snapshot_json=excluded.snapshot_json, content_sha256=excluded.content_sha256,
-                updated_at=excluded.updated_at""", (schematic_id, revision, encoded, digest, updated_at))
+                updated_at=excluded.updated_at""",
+                (schematic_id, revision, encoded, digest, updated_at),
+            )
             connection.execute("COMMIT")
         return self._decode(schematic_id, revision, encoded, digest, updated_at)
 
     def get(self, schematic_id: str) -> dict[str, Any]:
         with closing(self._connect()) as connection:
-            row = connection.execute("SELECT revision, snapshot_json, content_sha256, updated_at FROM schematic_layouts WHERE schematic_id = ?", (schematic_id,)).fetchone()
+            row = connection.execute(
+                "SELECT revision, snapshot_json, content_sha256, updated_at FROM schematic_layouts WHERE schematic_id = ?",
+                (schematic_id,),
+            ).fetchone()
         if row is None:
             raise KeyError(schematic_id)
         return self._decode(schematic_id, *row)
