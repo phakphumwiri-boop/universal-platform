@@ -26,14 +26,33 @@ Only `VERIFIED` or `RELEASED` closes an item. `PARTIAL` and `IMPLEMENTED` are ne
 |---|---|---|
 | Default branch | `main` | Repository metadata reports default branch `main`. |
 | Baseline SHA | `84ac40a2c9cb3ef067fe2ee0ad6876780204dabc` | PR #9 base SHA; use a fresh main-head check before every merge. |
-| Open PR | #9 diagnostics/activity | Head `4bc0421060f869db3f807af822402e42c65d54d9` at initial audit; CI failed. Fix commit `d147d6b145bf3fe7cb2945d131f6b271a76d80da` is now on its branch; rerun is in progress. |
+| Open PRs | #9 diagnostics/activity; #10 branch governance | PR #9 fix head `d147d6b145bf3fe7cb2945d131f6b271a76d80da`; Engineering Core passed after correction, Cross-Shell remains in progress. PR #10 current head `0674444b381002aebf7176c446032a842534e923`; policy check passed on an earlier head and reruns after the latest registry update. |
 | Merged PRs | #1–#8 | PR #7 settings persistence and PR #8 settings UI are merged; verify their current main presence by exact SHA before relying on them. |
-| Branch inventory | 11 branches | See [Branch Governance](BRANCH_GOVERNANCE.md); inventory is a point-in-time snapshot, not a claim that all remote branches were exhaustively paged beyond the connector result. |
+| Branch inventory | 12 branches | Complete first-page result returned 12 names with no continuation cursor; point-in-time inventory below. |
 | Repository rulesets | NONE FOUND | The repository rulesets endpoint returned an empty list. No repository-level rulesets were visible at audit time. |
 | Branch protection | UNKNOWN | The branch-protection endpoint returned HTTP 403 (resource not accessible by integration). Do not assume required checks or force-push protections are enforced. |
 | GitHub releases | NONE FOUND | The repository releases endpoint returned an empty list at audit time. Tags inventory remains NOT VERIFIED. |
 | Release tags / releases | NOT VERIFIED | A complete tags/releases inventory has not yet been established. |
 | Local checkout state | UNKNOWN | GitHub-side inspection cannot establish local working-tree state. |
+
+## Branch inventory and drift snapshot
+
+Compared each branch against `main` at baseline `84ac40a2c9cb3ef067fe2ee0ad6876780204dabc` using GitHub compare. Ahead/behind counts are commit-graph differences, not proof that all ahead commits contain unique unmerged code. Inspect per-file changes and downstream references before archiving or deleting anything.
+
+| Branch | Ahead | Behind | Known lifecycle / PR | Next action |
+|---|---:|---:|---|---|
+| `main` | 0 | 0 | PRODUCTION | Protected baseline; no direct writes. |
+| `feat/durable-journal-checkpoint-rotation` | 11 | 6 | PR #3 merged | Compare unique file delta; retain until provenance/dependencies reconciled. |
+| `feat/journal-segment-rotation` | 32 | 5 | PR #4 merged | Reconcile merge-strategy drift and any unique commits before lifecycle change. |
+| `feat/production-runtime-recovery-hardening` | 1 | 7 | PR #2 merged | Inspect remaining delta; retain evidence. |
+| `feat/runtime-startup-recovery-evidence-freshness` | 4 | 3 | PR #6 merged | Reconcile unique commits and references. |
+| `feat/shared-error-envelope-contract` | 125 | 8 | PR #1 merged | High drift; do not delete. Audit unique code and dependent branches. |
+| `feat/wp15f-local-settings-foundation` | 3 | 2 | PR #7 merged | Reconcile history and retain until dependent work verified. |
+| `feat/wp15f-settings-control-center-ui` | 3 | 1 | PR #8 merged | Reconcile history and retain until dependent work verified. |
+| `feat/wp15g-diagnostics-activity-feed` | 5 | 0 | PR #9 open | Fix CI; merge only after all exact-head checks pass. |
+| `feature/repository-governance-control` | 6 | 0 | PR #10 open | Await exact-head CI and review. |
+| `feature/shared-error-envelope-contract` | 11 | 8 | No matching PR established in this audit | Identify purpose, unique delta and dependent branches; do not delete. |
+| `fix/secure-log-source-file-opening` | 1 | 5 | PR #5 merged | Reconcile remaining delta; retain provenance. |
 
 ## Completion matrix
 
