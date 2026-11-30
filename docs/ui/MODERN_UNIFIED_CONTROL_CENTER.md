@@ -1,6 +1,6 @@
 # WP-15 — Modern Unified Control Center UI
 
-**Status:** PARTIAL — WP-15C shell, WP-15D workspace foundations and the first WP-15E authenticated read-only module/function catalogue slice are integrated by PR #286; unified settings, jobs/diagnostics, workbench integration and owner acceptance remain open. WP-15A inventory is drafted in [WP15A_UI_INVENTORY.md](WP15A_UI_INVENTORY.md); WP-15B IA and journeys remain drafts pending owner review/acceptance.  
+**Status:** PARTIAL — WP-15C shell, WP-15D workspace foundations and WP-15E authenticated catalogue are integrated. WP-15F now has a local typed-settings persistence/API implementation slice on `feat/wp15f-local-settings-foundation`; it is not yet merged or accepted, and the Control Center settings UI, OS-backed secret provider and migration/rollback acceptance remain open. WP-15G–J, workbench integration and owner acceptance remain open. WP-15A inventory is drafted in [WP15A_UI_INVENTORY.md](WP15A_UI_INVENTORY.md); WP-15B IA and journeys remain drafts pending owner review/acceptance.  
 **Repository:** `phakphum12345/universal-platform`  
 **Work package:** WP-15  
 **Owner decision:** Use a unified, responsive Control Center as the primary human-facing surface, while keeping domain workbenches focused on their specialist workflows.
