@@ -113,8 +113,14 @@ class SegmentedJsonlHashChainJournal:
                 raise ValueError("segment manifest and journal sequence count mismatch")
             return sequence, legacy_count, head_hash
 
-    def rotate(self) -> dict[str, object]:
-        """Seal the active segment and atomically publish a chained successor."""
+    def rotate(
+        self, *, checkpoint_event: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        """Seal the active segment and atomically publish a chained successor.
+
+        Allocator rotations pass the durable checkpoint event so the segment
+        start anchor binds to the persisted snapshot generation.
+        """
         with self._thread_lock, self._cross_process_lock():
             manifest = self._load_manifest_locked()
             if len(manifest["segments"]) >= self.max_segments:
@@ -148,6 +154,23 @@ class SegmentedJsonlHashChainJournal:
                 anchor["schema_version"] = first_record["schema_version"]
             if isinstance(first_record.get("pool_id"), str):
                 anchor["pool_id"] = first_record["pool_id"]
+            if checkpoint_event is not None:
+                required = (
+                    "record_hash", "snapshot_filename", "snapshot_sha256",
+                    "covered_sequence", "covered_head_hash",
+                )
+                if (
+                    checkpoint_event.get("event_type") != "LEASE_STATE_CHECKPOINT"
+                    or any(key not in checkpoint_event for key in required)
+                ):
+                    raise ValueError("segment rotation checkpoint event is incomplete")
+                anchor.update({
+                    "checkpoint_event_hash": checkpoint_event["record_hash"],
+                    "checkpoint_filename": checkpoint_event["snapshot_filename"],
+                    "checkpoint_sha256": checkpoint_event["snapshot_sha256"],
+                    "checkpoint_covered_sequence": checkpoint_event["covered_sequence"],
+                    "checkpoint_covered_head_hash": checkpoint_event["covered_head_hash"],
+                })
             appended = next_journal.append(anchor)
             current["status"] = "sealed"
             current["end_sequence"] = sequence
@@ -199,6 +222,19 @@ class SegmentedJsonlHashChainJournal:
                     or segment.get("anchor_hash") != anchor.get("record_hash")
                 ):
                     raise ValueError("journal segment start anchor is invalid")
+                if "checkpoint_event_hash" in anchor:
+                    if not combined:
+                        raise ValueError("checkpoint-anchored segment has no prior checkpoint event")
+                    checkpoint = combined[-1]
+                    if (
+                        checkpoint.get("event_type") != "LEASE_STATE_CHECKPOINT"
+                        or checkpoint.get("record_hash") != anchor.get("checkpoint_event_hash")
+                        or checkpoint.get("snapshot_filename") != anchor.get("checkpoint_filename")
+                        or checkpoint.get("snapshot_sha256") != anchor.get("checkpoint_sha256")
+                        or checkpoint.get("covered_sequence") != anchor.get("checkpoint_covered_sequence")
+                        or checkpoint.get("covered_head_hash") != anchor.get("checkpoint_covered_head_hash")
+                    ):
+                        raise ValueError("segment checkpoint anchor does not match the prior checkpoint event")
             if segment["status"] == "sealed":
                 if (
                     segment.get("end_sequence") != sequence
