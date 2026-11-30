@@ -1,11 +1,24 @@
 # Durable Journal Segment Format and Rotation Design
 
-**Status:** Implementation specification; not evidence that rotation is implemented.  
+**Status:** Partial implementation in `feat/journal-segment-rotation`; exact-head CI is pending. This document records implemented behavior and remaining acceptance gaps.  
 **Related contract:** [Durable Worker Lease Recovery Contract](DURABLE_WORKER_LEASE_RECOVERY_CONTRACT.md), especially §3.4 and §4.5.
+
+
+## Implementation status (2026-11-30)
+
+The current opt-in implementation provides:
+
+- `JsonlHashChainJournal` accepts a verified initial sequence/hash for continuation segments while preserving its default single-file behavior.
+- `SegmentedJsonlHashChainJournal` maintains a canonical manifest, sealed endpoints, an active segment, cross-process locking, continuous global sequence/hash verification, and `SEGMENT_STARTED` anchors.
+- `DurableResourceAllocator(..., segmented_journal=True)` uses the segmented store. `rotate_journal()` persists a checkpoint snapshot/event and passes its event hash, snapshot filename/digest and covered sequence/head into the new segment anchor.
+- The manifest is switched only after the new segment anchor is fsynced. Missing/corrupt manifest-listed segments, invalid anchors, hash mismatch, and sealed-endpoint mismatch fail closed.
+- `max_journal_segments` and the per-segment `max_store_bytes` bound retained journal files. Rotation stops at the segment-count quota; no sealed segment is automatically deleted.
+
+Remaining gaps: segmented mode is opt-in; there is no automatic size-triggered rotation or admission threshold; sealed history is still fully replayed; archive deletion/compaction and a full crash/fault-injection matrix are not complete; Windows manifest replacement still needs explicit write-through hardening. This is a rotation foundation, not a claim that durable storage/retention is fully complete.
 
 ## 1. Purpose and safety boundary
 
-This document defines the data that must survive a journal checkpoint and the verification order for a future segmented journal. The current allocator has a single JSONL journal and replays its complete history. Its `LEASE_STATE_CHECKPOINT` event is an in-chain state assertion only: it does not create an independently durable snapshot, rotate a segment, compact history or reduce replay work.
+This document defines the checkpoint payload and segment verification order. The allocator retains single-file mode by default. With `segmented_journal=True`, it uses `SegmentedJsonlHashChainJournal`, persists a checkpoint before rotation, and verifies all sealed and active segments in one continuous sequence/hash chain. The segmented mode is opt-in; it does not compact history or reduce full-history replay work.
 
 The implementation must preserve the existing invariants: no double allocation, write-before-publish, fail-closed behavior, durable quarantine, no TTL expiry for supervised-worker leases, pinned pool capacity, and no silent repair. A checkpoint or segment transition is not permission to discard evidence.
 
