@@ -546,3 +546,25 @@ def test_allocator_segment_rotation_retention_quota_fails_closed(tmp_path):
         "owner-two", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
     )
     assert len(allocator.active_leases()) == 2
+
+
+def test_checkpoint_bound_rotation_replays_events_after_checkpoint_before_switch(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="checkpoint-rotation-race", segmented_journal=True
+    )
+    first = allocator.allocate(
+        "before-checkpoint", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    checkpoint = allocator.checkpoint()
+    second = allocator.allocate(
+        "after-checkpoint", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    rotation = allocator._journal.rotate(checkpoint_event=checkpoint)
+    assert rotation["segment_number"] == 2
+
+    restarted = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="checkpoint-rotation-race", segmented_journal=True
+    )
+    assert {lease.lease_id for lease in restarted.active_leases()} == {
+        first.lease_id, second.lease_id
+    }
