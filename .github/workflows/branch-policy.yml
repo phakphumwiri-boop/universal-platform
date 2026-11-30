@@ -37,7 +37,27 @@ jobs:
               /^fix\/.+/,  // Existing legacy fix prefix.
               /^hotfix\/.+/
             ];
-            if (!allowed.some(pattern => pattern.test(head))) {
+            const isAllowedSource = branch => allowed.some(pattern => pattern.test(branch));
+            const policyCases = [
+              ["feature/cad-kernel", true],
+              ["feature/promotion-eda", true],
+              ["feat/legacy-feature", true],
+              ["fix/legacy-fix", true],
+              ["hotfix/urgent-repair", true],
+              ["workstream/electronics", false],
+              ["integration/release-candidate", false],
+              ["lab/solver-prototype", false],
+              ["release/v1.0.0", false],
+              ["archive/old-work", false],
+              ["feature/", false]
+            ];
+            for (const [branch, expected] of policyCases) {
+              if (isAllowedSource(branch) !== expected) {
+                core.setFailed(`Branch policy self-test failed for "${branch}".`);
+                return;
+              }
+            }
+            if (!isAllowedSource(head)) {
               core.setFailed(
                 `Forbidden source branch "${head}" -> main. Use feature/* or hotfix/*; ` +
                 "workstream/*, integration/*, lab/*, release/* and archive/* require selective promotion."
