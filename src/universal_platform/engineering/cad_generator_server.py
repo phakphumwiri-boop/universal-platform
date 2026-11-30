@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from secrets import token_urlsafe
 
+from universal_platform.hardware.schematic_store import SQLiteSchematicStore
+
 from .cad_generator_http_api import (
     CADGeneratorHTTPServer,
     SQLiteCADAPIAuditLog,
@@ -25,8 +27,6 @@ from .feature_history_store import SQLiteFeatureHistoryStore
 from .physics_module_adapter import create_builtin_physics_module_bridge
 from .settings_store import SQLiteSettingsStore
 from .workspace_store import SQLiteWorkspaceStore
-from universal_platform.hardware.schematic_store import SQLiteSchematicStore
-
 
 def resolve_data_directory(
     data_directory: str | Path | None = None,
