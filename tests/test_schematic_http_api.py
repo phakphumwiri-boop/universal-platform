@@ -72,7 +72,12 @@ def test_authenticated_schematic_create_read_update_and_list(api):
 
     status, loaded = send(base, "/v1/schematics/power-board")
     assert status == 200
-    assert loaded == created
+    # Each HTTP request receives a fresh audit correlation ID; compare the
+    # persisted document fields rather than request-scoped metadata.
+    assert {key: value for key, value in loaded.items() if key != "request_id"} == {
+        key: value for key, value in created.items() if key != "request_id"
+    }
+    assert loaded["request_id"] != created["request_id"]
 
     status, updated = send(base, "/v1/schematics/power-board", method="PUT", body={
         "schematic": snapshot(), "expected_revision": 1,
