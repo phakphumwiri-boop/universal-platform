@@ -7,8 +7,8 @@ from uuid import UUID
 
 import pytest
 
-from universal_platform.engineering.cad_generator_http_api import CADAPIAuditIntegrityError
 from universal_platform.engineering import (
+    CADAPIAuditIntegrityError,
     CADGeneratorService,
     SQLiteCADAPIAuditLog,
     SQLiteFeatureArtifactCache,
