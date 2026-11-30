@@ -1,3 +1,11 @@
+> **LIVE STATUS — 2026-11-30 (post-PR #12; supersedes the 2026-11-23 live header):** Exact `main` HEAD is `f1758b0ed9a6650446a59a0b98c66d4b8aaec457`. PRs #1–#12 are merged; no open PR was returned by the current GitHub PR inventory. Exact-main post-merge workflows: Engineering Core PASS (#46375270673), Repository Quality & Dependency Security PASS (#46375270589), Cross-Shell Runtime Validation IN_PROGRESS (#46375270757). Browser E2E post-merge on this SHA was not observed. Branch inventory: 14 branches (main + 13 retained branches); no deletion/cleanup performed. Rulesets endpoint returned []; branch-protection API returned 403 to this integration, so enforcement is UNKNOWN. Local Windows clean installation and interactive acceptance are NOT VERIFIED. Overall status: **INCOMPLETE**.
+
+## WP-15 incremental integration update — 2026-11-30
+
+- PR #7 (typed local settings persistence/API), PR #8 (Control Center settings UI), PR #9 (diagnostics/recent activity), and PR #12 (one-click Windows launcher) are merged to `main`.
+- These are integrated increments, not completion of the full Control Center. App/workbench registry, authorized lifecycle start/stop/restart, per-app health/log aggregation, job/artifact orchestration, cross-workbench integration, permission management and complete browser E2E acceptance remain open.
+- WP-15 remains **PARTIAL**. WP-15H workbench integration, WP-15I owner/E2E acceptance and WP-15J hardening remain open; do not mark the whole WP-15 RELEASED.
+
 > **LIVE STATUS — 2026-11-23:** Main `84cc7fa88161818f240619393dd1482e170fec2e` includes PR #286 WP-15E catalogue. Post-merge Repository Quality, Engineering Core, CAD Browser E2E (same-SHA rerun) and Cross-Shell (4/4) are PASS; the first Browser E2E attempt failed 1/9 and its cause remains UNKNOWN. PRs #280 and #287 are open; #287 checks are running on its latest head. Live branch audit covered 307 branches; no branch was deleted. Overall status: **INCOMPLETE**.
 
 # Work Package Status Register
