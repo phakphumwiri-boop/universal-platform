@@ -1154,7 +1154,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         except CADAPIAuditIntegrityError:
             status, outcome = 503, "AUDIT_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "API audit history failed integrity validation"}}
-        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError):
+        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError, SchematicStoreIntegrityError):
             status, outcome = 500, "STORAGE_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "Stored engineering data failed integrity validation"}}
         except Exception:  # noqa: BLE001
