@@ -347,7 +347,7 @@ def test_authenticated_module_function_and_tool_catalogues_are_metadata_only(api
 
 
 def test_authenticated_app_registry_reports_registered_and_unavailable_workbenches(api):
-    base, audit, server = api
+    base, audit, _server = api
 
     status, payload = send(base, "/v1/apps")
     assert status == 200
