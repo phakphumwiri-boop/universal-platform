@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 import os
 import stat
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from collections.abc import Callable, Iterator, Mapping
 from uuid import uuid4
 
 from .jsonl_journal import JsonlHashChainJournal, _freeze_json_value
