@@ -103,7 +103,13 @@ class DurableResourceAllocator:
         filename = f"worker-leases-{hashlib.sha256(pool_id.encode('utf-8')).hexdigest()[:20]}.jsonl"
         if not isinstance(segmented_journal, bool):
             raise ValueError("segmented_journal must be a boolean")
+        single_file_path = Path(root) / filename
+        segmented_manifest_path = Path(root) / f"{filename.removesuffix('.jsonl')}.segments.json"
         if segmented_journal:
+            if single_file_path.exists() or single_file_path.is_symlink():
+                raise ValueError(
+                    "single-file journal exists; explicit migration is required before enabling segmented mode"
+                )
             self._journal = SegmentedJsonlHashChainJournal(
                 root,
                 filename_prefix=filename.removesuffix(".jsonl"),
@@ -112,6 +118,10 @@ class DurableResourceAllocator:
                 max_segments=max_journal_segments,
             )
         else:
+            if segmented_manifest_path.exists() or segmented_manifest_path.is_symlink():
+                raise ValueError(
+                    "segmented journal exists; segmented_journal=True is required to reopen it"
+                )
             self._journal = JsonlHashChainJournal(
                 root,
                 filename=filename,
