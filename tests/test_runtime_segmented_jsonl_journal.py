@@ -121,3 +121,32 @@ def test_manifest_switch_failure_keeps_previous_manifest_authoritative(tmp_path,
     assert journal.verify()[0] == 1
     with pytest.raises(ValueError, match="orphan journal segment"):
         journal.rotate()
+
+
+def test_segment_symlink_is_rejected_before_reading_target(tmp_path):
+    journal = make_journal(tmp_path)
+    journal.append({"event_type": "FIRST"})
+    target = tmp_path / "outside.jsonl"
+    target.write_text("must not be read\\n", encoding="utf-8")
+    segment = tmp_path / "test-pool-segment-000001.jsonl"
+    segment.unlink()
+    try:
+        segment.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlink creation is unavailable on this runner")
+    with pytest.raises(ValueError, match="symbolic link"):
+        journal.verify()
+
+
+def test_manifest_initial_hash_requires_lowercase_sha256_hex(tmp_path):
+    journal = make_journal(tmp_path)
+    journal.append({"event_type": "FIRST"})
+    manifest_path = tmp_path / "test-pool.segments.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["segments"][0]["initial_hash"] = "g" * 64
+    manifest_path.write_text(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="initial hash"):
+        journal.verify()
