@@ -19,6 +19,13 @@ from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from universal_platform.hardware.schematic import SchematicModel
+from universal_platform.hardware.schematic_store import (
+    SchematicRevisionConflict,
+    SchematicStoreIntegrityError,
+    SQLiteSchematicStore,
+)
+
 from .app_registry import AppRegistry, create_builtin_app_registry
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
@@ -39,12 +46,6 @@ from .settings_store import (
     SQLiteSettingsStore,
 )
 from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
-from universal_platform.hardware.schematic import SchematicModel
-from universal_platform.hardware.schematic_store import (
-    SchematicRevisionConflict,
-    SchematicStoreIntegrityError,
-    SQLiteSchematicStore,
-)
 from .workspace_store import (
     SQLiteWorkspaceStore,
     WorkspaceNotFoundError,
