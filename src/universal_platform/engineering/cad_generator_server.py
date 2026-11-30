@@ -28,6 +28,7 @@ from .physics_module_adapter import create_builtin_physics_module_bridge
 from .settings_store import SQLiteSettingsStore
 from .workspace_store import SQLiteWorkspaceStore
 
+
 def resolve_data_directory(
     data_directory: str | Path | None = None,
     *,
