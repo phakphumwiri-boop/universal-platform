@@ -627,7 +627,7 @@ from .settings_store import (
     SQLiteSettingsStore,
 )
 
-__all__.extend([
+__all__ += [
     "DEFAULT_SETTING_DEFINITIONS",
     "SettingDefinition",
     "SettingNotFoundError",
@@ -635,4 +635,4 @@ __all__.extend([
     "SettingsRevisionConflict",
     "SettingsStoreIntegrityError",
     "SQLiteSettingsStore",
-])
+]
