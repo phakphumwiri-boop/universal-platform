@@ -157,3 +157,17 @@ def test_schematic_erc_rejects_unsaved_document_and_nonempty_body(api):
     status, invalid = send(base, "/v1/schematics/empty-board/erc", method="POST", body={"force": True})
     assert status == 400
     assert invalid["error"]["code"] == "INVALID_FIELDS"
+
+def test_schematic_workbench_serves_graphical_canvas_controls(api):
+    base, _ = api
+    with urlopen(base + "/schematic-editor", timeout=5) as response:
+        page = response.read().decode("utf-8")
+    with urlopen(base + "/static/schematic_editor.js", timeout=5) as response:
+        script = response.read().decode("utf-8")
+    assert 'id="schematic-canvas"' in page
+    assert 'id="add-resistor"' in page
+    assert 'id="redraw"' in page
+    assert "function drawCanvas(model)" in script
+    assert "function selectPin(ref, name)" in script
+    assert "pointermove" in script
+    assert "Save revision to persist" in script

@@ -12,7 +12,7 @@
     <header>
       <p class="eyebrow">UNIVERSAL PLATFORM / ELECTRONICS</p>
       <h1>Schematic Workbench</h1>
-      <p class="intro">Edit a normalized schematic document, save revisioned snapshots locally, and run the static ERC ruleset.</p>
+      <p class="intro">Place components, move symbols, connect pins, save revisioned netlists locally, and run static ERC.</p>
     </header>
     <section class="connection panel">
       <label for="token">Local API bearer token</label>
@@ -24,6 +24,15 @@
       </div>
       <p id="status" role="status" aria-live="polite">Enter the local API token to connect.</p>
       <p id="revision" class="muted">No document loaded · revision not established</p>
+    </section>
+    <section class="panel canvas-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">GRAPHICAL EDITOR</p><h2>Schematic Canvas</h2></div>
+        <div class="actions"><button id="add-resistor" class="secondary" type="button">＋ Resistor</button><button id="redraw" class="secondary" type="button">Render JSON</button></div>
+      </div>
+      <p class="hint">Drag component bodies to arrange the page. Select two pin terminals to create a net. Canvas positions are currently session-only; the saved revision contains the electrical netlist.</p>
+      <div class="canvas-scroll"><svg id="schematic-canvas" viewBox="0 0 1000 600" role="img" aria-label="Interactive schematic canvas"></svg></div>
+      <p id="canvas-help" class="muted" aria-live="polite">Load or create a schematic to begin. Click a pin, then another pin to connect them.</p>
     </section>
     <section class="panel editor-panel">
       <div class="section-heading">
