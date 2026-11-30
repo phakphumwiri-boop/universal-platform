@@ -223,18 +223,22 @@ class SegmentedJsonlHashChainJournal:
                 ):
                     raise ValueError("journal segment start anchor is invalid")
                 if "checkpoint_event_hash" in anchor:
-                    if not combined:
-                        raise ValueError("checkpoint-anchored segment has no prior checkpoint event")
-                    checkpoint = combined[-1]
+                    checkpoint = next(
+                        (
+                            record for record in reversed(combined)
+                            if record.get("record_hash") == anchor.get("checkpoint_event_hash")
+                        ),
+                        None,
+                    )
                     if (
-                        checkpoint.get("event_type") != "LEASE_STATE_CHECKPOINT"
-                        or checkpoint.get("record_hash") != anchor.get("checkpoint_event_hash")
+                        checkpoint is None
+                        or checkpoint.get("event_type") != "LEASE_STATE_CHECKPOINT"
                         or checkpoint.get("snapshot_filename") != anchor.get("checkpoint_filename")
                         or checkpoint.get("snapshot_sha256") != anchor.get("checkpoint_sha256")
                         or checkpoint.get("covered_sequence") != anchor.get("checkpoint_covered_sequence")
                         or checkpoint.get("covered_head_hash") != anchor.get("checkpoint_covered_head_hash")
                     ):
-                        raise ValueError("segment checkpoint anchor does not match the prior checkpoint event")
+                        raise ValueError("segment checkpoint anchor does not match a prior checkpoint event")
             if segment["status"] == "sealed":
                 if (
                     segment.get("end_sequence") != sequence
