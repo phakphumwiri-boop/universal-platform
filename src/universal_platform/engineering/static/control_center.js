@@ -25,6 +25,9 @@
   const platformState = byId("platform-overall-state");
   const platformDetail = byId("platform-status-detail");
   const platformComponents = byId("platform-components");
+  const appsState = byId("apps-state");
+  const appsDetail = byId("apps-detail");
+  const appList = byId("app-list");
   const workspaceState = byId("workspace-state");
   const workspaceDetail = byId("workspace-detail");
   const workspaceList = byId("workspace-list");
@@ -318,6 +321,94 @@
       );
     } catch (_error) {
       setCatalogueState("failed", "FAIL · Catalogue request error", "The authenticated module and function catalogue could not be reached.");
+    }
+  }
+
+  function setAppsState(kind, label, detail) {
+    appsState.className = "status-pill " + kind;
+    appsState.textContent = label;
+    appsDetail.textContent = detail;
+  }
+
+  function clearAppsState() {
+    appList.replaceChildren();
+    const item = document.createElement("li");
+    item.className = "empty-state";
+    item.textContent = "UNKNOWN · Application registry not loaded.";
+    appList.append(item);
+    setAppsState("unknown", "UNKNOWN · Not loaded", "Authenticate with the local host to read registered applications and workbench availability.");
+  }
+
+  function renderApps(apps) {
+    appList.replaceChildren();
+    if (apps.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "empty-state";
+      empty.textContent = "No applications are registered on this host.";
+      appList.append(empty);
+      return;
+    }
+    for (const app of apps) {
+      const item = document.createElement("li");
+      item.className = "component-row";
+      item.dataset.appId = app.app_id;
+
+      const heading = document.createElement("strong");
+      heading.textContent = app.display_name + " · " + app.workbench;
+      const status = document.createElement("span");
+      status.className = "component-status " +
+        (app.registration_status === "REGISTERED" ? "ready" : "unknown");
+      status.textContent = app.registration_status + " · " + app.runtime_status;
+      const summary = document.createElement("p");
+      summary.textContent = app.summary;
+      const metadata = document.createElement("p");
+      metadata.textContent = "Implementation: " + app.implementation_status +
+        " · Lifecycle: " + app.lifecycle_mode;
+      const controls = document.createElement("p");
+      controls.className = "catalog-note";
+      controls.textContent = app.available_actions.length
+        ? "Available lifecycle actions: " + app.available_actions.join(", ")
+        : "Lifecycle controls unavailable: " + app.limitations.join(" ");
+      item.append(heading, status, summary, metadata, controls);
+      appList.append(item);
+    }
+  }
+
+  async function loadApps(token = activeToken) {
+    if (!token) {
+      clearAppsState();
+      return;
+    }
+    setAppsState("unknown", "PENDING · Loading registry", "Reading the authenticated application inventory from this local host.");
+    try {
+      const { response, payload } = await requestJson("/v1/apps", "GET", token);
+      if (!response.ok) {
+        setAppsState("failed", "FAIL · HTTP " + response.status,
+          payload?.error?.message || "The application registry request failed.");
+        return;
+      }
+      const apps = payload.apps;
+      const valid = payload.schema_version === "1.0" && Array.isArray(apps) &&
+        apps.length === payload.count && Number.isInteger(payload.registered_count) &&
+        Number.isInteger(payload.unregistered_count) &&
+        apps.every((app) => app && typeof app.app_id === "string" &&
+          typeof app.display_name === "string" && typeof app.workbench === "string" &&
+          typeof app.registration_status === "string" &&
+          typeof app.implementation_status === "string" &&
+          typeof app.runtime_status === "string" &&
+          Array.isArray(app.available_actions) && Array.isArray(app.limitations));
+      if (!valid) {
+        setAppsState("unknown", "UNKNOWN · Invalid registry response",
+          "The host returned data outside the supported application registry contract.");
+        return;
+      }
+      renderApps(apps);
+      setAppsState(payload.registered_count ? "ready" : "unknown",
+        "REGISTERED · " + payload.registered_count + " / " + payload.count,
+        "The registry is descriptive. Lifecycle actions appear only when a host-authorized adapter is configured; registration does not grant permissions or prove health.");
+    } catch (_error) {
+      setAppsState("failed", "FAIL · Registry request error",
+        "The authenticated application registry could not be reached.");
     }
   }
 
@@ -763,6 +854,7 @@
         await Promise.all([
           checkPlatformStatus(token),
           loadCatalogue(token),
+          loadApps(token),
           loadSettings(token),
           loadDiagnostics(token)
         ]);
@@ -795,6 +887,7 @@
     setPlatformState("unknown", "UNKNOWN · Not checked", "Platform status was cleared; run Check service to verify it again.");
     setWorkspaceState("unknown", "UNKNOWN · Not loaded", "The token was cleared; workspace data is no longer accessible.");
     setCatalogueState("unknown", "UNKNOWN · Not loaded", "The token was cleared; catalogue data is no longer accessible.");
+    clearAppsState();
     clearSettingsState();
     clearDiagnosticsState();
     moduleList.replaceChildren();
