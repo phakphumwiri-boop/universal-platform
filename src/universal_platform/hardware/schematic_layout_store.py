@@ -30,9 +30,6 @@ class SQLiteSchematicLayoutStore:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
         with closing(self._connect()) as connection:
-            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version > 2:
-                raise SchematicLayoutStoreIntegrityError("schematic database schema is newer than this implementation")
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("""CREATE TABLE IF NOT EXISTS schematic_layouts (
                 schematic_id TEXT PRIMARY KEY,
@@ -41,7 +38,6 @@ class SQLiteSchematicLayoutStore:
                 content_sha256 TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )""")
-            connection.execute("PRAGMA user_version = 2")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(str(self.database_path), timeout=5.0, isolation_level=None)
