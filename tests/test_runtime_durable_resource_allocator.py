@@ -521,10 +521,14 @@ def test_allocator_segment_rotation_preserves_leases_across_restart(tmp_path):
         first.lease_id, second.lease_id
     }
     assert restarted.verify()[0] >= rotation["anchor_sequence"] + 1
-    assert any(
-        event["event_type"] == "SEGMENT_STARTED"
-        for event in restarted._journal.read_all()
+    segment_start = next(
+        event for event in restarted._journal.read_all()
+        if event["event_type"] == "SEGMENT_STARTED"
     )
+    checkpoint_event = rotation["checkpoint"]
+    assert segment_start["checkpoint_event_hash"] == checkpoint_event["record_hash"]
+    assert segment_start["checkpoint_filename"] == checkpoint_event["snapshot_filename"]
+    assert segment_start["checkpoint_sha256"] == checkpoint_event["snapshot_sha256"]
 
 
 def test_allocator_segment_rotation_retention_quota_fails_closed(tmp_path):
