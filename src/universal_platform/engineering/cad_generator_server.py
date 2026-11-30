@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from secrets import token_urlsafe
 
+from universal_platform.hardware.schematic_store import SQLiteSchematicStore
+
 from .cad_generator_http_api import (
     CADGeneratorHTTPServer,
     SQLiteCADAPIAuditLog,
@@ -94,6 +96,7 @@ def create_local_server(
     audit_log = SQLiteCADAPIAuditLog(data_path / "cad-api-audit.sqlite3")
     workspace_store = SQLiteWorkspaceStore(data_path / "workspaces.sqlite3")
     settings_store = SQLiteSettingsStore(data_path / "settings.sqlite3")
+    schematic_store = SQLiteSchematicStore(data_path / "schematics.sqlite3")
     service = CADGeneratorService(history_store, artifact_cache)
     physics_bridge = create_builtin_physics_module_bridge()
     server = create_cad_generator_http_server(
@@ -105,6 +108,7 @@ def create_local_server(
         workspace_store=workspace_store,
         module_registry=physics_bridge.registry,
         settings_store=settings_store,
+        schematic_store=schematic_store,
     )
     return server, token, generated_token, data_path
 
@@ -159,6 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     origin = f"http://127.0.0.1:{server.server_port}"
     print(f"CAD Generator: {origin}/", flush=True)
     print(f"Control Center: {origin}/control-center", flush=True)
+    print(f"Schematic Workbench: {origin}/schematic-editor", flush=True)
     print(f"Persistent data: {data_path}", flush=True)
     if generated:
         print(

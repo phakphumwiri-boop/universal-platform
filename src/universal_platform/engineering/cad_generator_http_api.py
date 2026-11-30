@@ -19,6 +19,14 @@ from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from universal_platform.hardware import check_electrical_rules
+from universal_platform.hardware.schematic import SchematicModel
+from universal_platform.hardware.schematic_store import (
+    SchematicRevisionConflict,
+    SchematicStoreIntegrityError,
+    SQLiteSchematicStore,
+)
+
 from .app_registry import AppRegistry, create_builtin_app_registry
 from .cad_generator_service import CADGeneratorService
 from .cad_generator_templates import build_polygon_extrusion_history
@@ -447,6 +455,69 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
             raise _HTTPError(400, "UNEXPECTED_QUERY", "Query parameters are only accepted on GET")
         if self.command == "GET" and path == "/health":
             return 200, {"status": "READY", "service": "cad-generator", "api_version": "1.0"}
+
+        if path == "/v1/schematics" or path.startswith("/v1/schematics/"):
+            store = self.server.schematic_store
+            if store is None:
+                raise _HTTPError(503, "SCHEMATIC_STORE_UNAVAILABLE", "No durable schematic store is configured on this host")
+            if parsed.query and self.command != "GET":
+                raise _HTTPError(400, "UNEXPECTED_QUERY", "Schematic writes do not accept query parameters")
+            if path == "/v1/schematics":
+                if self.command != "GET":
+                    raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Schematic collection supports GET only")
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                if set(query) - {"limit"} or len(query.get("limit", [])) > 1:
+                    raise _HTTPError(400, "INVALID_QUERY", "Schematic collection accepts only one limit parameter")
+                try:
+                    limit = int(query.get("limit", ["100"])[0])
+                except ValueError as exc:
+                    raise _HTTPError(400, "INVALID_LIMIT", "limit must be an integer") from exc
+                documents = store.list(limit=limit)
+                return 200, {"schema_version": "1.0", "schematics": list(documents), "count": len(documents)}
+            if parsed.query:
+                raise _HTTPError(400, "UNEXPECTED_QUERY", "Schematic detail routes do not accept query parameters")
+            schematic_id = path[len("/v1/schematics/"):]
+            if schematic_id.endswith("/erc"):
+                base_id = schematic_id[:-4].rstrip("/")
+                if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_id):
+                    raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
+                if self.command != "POST":
+                    raise _HTTPError(405, "METHOD_NOT_ALLOWED", "ERC route supports POST only")
+                body = self._read_json()
+                if body:
+                    raise _HTTPError(400, "INVALID_FIELDS", "ERC requests accept an empty JSON object")
+                try:
+                    document = store.get(base_id)
+                except KeyError as exc:
+                    raise _HTTPError(404, "SCHEMATIC_NOT_FOUND", "The requested schematic does not exist") from exc
+                model = SchematicModel.from_dict(document["schematic"])
+                return 200, {
+                    "schematic_id": base_id,
+                    "revision": document["revision"],
+                    "result": check_electrical_rules(model).to_dict(),
+                }
+            if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", schematic_id):
+                raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
+            if self.command == "GET":
+                try:
+                    return 200, store.get(schematic_id)
+                except KeyError as exc:
+                    raise _HTTPError(404, "SCHEMATIC_NOT_FOUND", "The requested schematic does not exist") from exc
+            if self.command == "PUT":
+                body = self._read_json()
+                if set(body) != {"schematic", "expected_revision"}:
+                    raise _HTTPError(400, "INVALID_FIELDS", "Schematic writes require exactly schematic and expected_revision")
+                expected_revision = body["expected_revision"]
+                if expected_revision is not None and (
+                    isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 1
+                ):
+                    raise _HTTPError(400, "INVALID_REVISION", "expected_revision must be null or a positive integer")
+                model = SchematicModel.from_dict(body["schematic"])
+                try:
+                    return 200, store.save(schematic_id, model, expected_revision=expected_revision)
+                except SchematicRevisionConflict as exc:
+                    raise _HTTPError(409, "SCHEMATIC_REVISION_CONFLICT", str(exc)) from exc
+            raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Schematic detail routes support GET and PUT")
 
         if path == "/v1/apps" or path.startswith("/v1/apps/"):
             if self.command != "GET":
@@ -1104,7 +1175,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         except CADAPIAuditIntegrityError:
             status, outcome = 503, "AUDIT_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "API audit history failed integrity validation"}}
-        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError):
+        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError, SchematicStoreIntegrityError):
             status, outcome = 500, "STORAGE_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "Stored engineering data failed integrity validation"}}
         except Exception:  # noqa: BLE001
@@ -1153,6 +1224,7 @@ class CADGeneratorHTTPServer(HTTPServer):
         module_registry: ModuleRegistry | None = None,
         settings_store: SQLiteSettingsStore | None = None,
         app_registry: AppRegistry | None = None,
+        schematic_store: SQLiteSchematicStore | None = None,
     ):
         self.generator_service = generator_service
         self.audit_log = audit_log
@@ -1160,6 +1232,7 @@ class CADGeneratorHTTPServer(HTTPServer):
         self.module_registry = module_registry
         self.settings_store = settings_store
         self.app_registry = app_registry if app_registry is not None else create_builtin_app_registry()
+        self.schematic_store = schematic_store
         self.bearer_token = bearer_token
         self.max_request_bytes = max_request_bytes
         self.request_timeout_seconds = request_timeout_seconds
@@ -1167,6 +1240,9 @@ class CADGeneratorHTTPServer(HTTPServer):
         self.static_assets = {
             "/": ("text/html; charset=utf-8", (static_root / "cad_generator.html").read_bytes()),
             "/control-center": ("text/html; charset=utf-8", (static_root / "control_center.html").read_bytes()),
+            "/schematic-editor": ("text/html; charset=utf-8", (static_root / "schematic_editor.html").read_bytes()),
+            "/static/schematic_editor.css": ("text/css; charset=utf-8", (static_root / "schematic_editor.css").read_bytes()),
+            "/static/schematic_editor.js": ("text/javascript; charset=utf-8", (static_root / "schematic_editor.js").read_bytes()),
             "/static/cad_generator.css": ("text/css; charset=utf-8", (static_root / "cad_generator.css").read_bytes()),
             "/static/cad_generator.js": ("text/javascript; charset=utf-8", (static_root / "cad_generator.js").read_bytes()),
             "/static/control_center.css": ("text/css; charset=utf-8", (static_root / "control_center.css").read_bytes()),
@@ -1188,6 +1264,7 @@ def create_cad_generator_http_server(
     module_registry: ModuleRegistry | None = None,
     settings_store: SQLiteSettingsStore | None = None,
     app_registry: AppRegistry | None = None,
+    schematic_store: SQLiteSchematicStore | None = None,
 ) -> CADGeneratorHTTPServer:
     """Create (but do not start) a loopback-only server; port 0 selects dynamically."""
     if not isinstance(generator_service, CADGeneratorService):
@@ -1202,6 +1279,8 @@ def create_cad_generator_http_server(
         raise TypeError("settings_store must be a SQLiteSettingsStore or None")
     if app_registry is not None and not isinstance(app_registry, AppRegistry):
         raise TypeError("app_registry must be an AppRegistry or None")
+    if schematic_store is not None and not isinstance(schematic_store, SQLiteSchematicStore):
+        raise TypeError("schematic_store must be a SQLiteSchematicStore or None")
     if not isinstance(bearer_token, str) or len(bearer_token.encode("utf-8")) < 32:
         raise ValueError("bearer_token must contain at least 32 UTF-8 bytes")
     if host != "127.0.0.1":
@@ -1221,7 +1300,7 @@ def create_cad_generator_http_server(
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,
-        module_registry, settings_store, app_registry,
+        module_registry, settings_store, app_registry, schematic_store,
     )
 
 

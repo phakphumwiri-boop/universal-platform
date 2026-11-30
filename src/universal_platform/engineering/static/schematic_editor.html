@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schematic Workbench · Universal Platform</title>
+  <link rel="stylesheet" href="/static/schematic_editor.css">
+  <script src="/static/schematic_editor.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">UNIVERSAL PLATFORM / ELECTRONICS</p>
+      <h1>Schematic Workbench</h1>
+      <p class="intro">Edit a normalized schematic document, save revisioned snapshots locally, and run the static ERC ruleset.</p>
+    </header>
+    <section class="connection panel">
+      <label for="token">Local API bearer token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the local host token">
+      <label for="document-id">Schematic document ID</label>
+      <div class="inline">
+        <input id="document-id" value="untitled-schematic" pattern="[a-z0-9]+([._-][a-z0-9]+)*">
+        <button id="load" type="button">Load</button>
+      </div>
+      <p id="status" role="status" aria-live="polite">Enter the local API token to connect.</p>
+      <p id="revision" class="muted">No document loaded · revision not established</p>
+    </section>
+    <section class="panel editor-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">DOCUMENT</p><h2>Schematic JSON</h2></div>
+        <div class="actions"><button id="format" class="secondary" type="button">Format</button><button id="save" type="button" disabled>Save revision</button></div>
+      </div>
+      <p class="hint">The editor accepts the versioned SchematicModel schema. Components contain pins; nets connect two or more declared pins. Use <code>NO_CONNECT</code> for intentionally unused pins.</p>
+      <textarea id="source" spellcheck="false" aria-label="Schematic model JSON"></textarea>
+    </section>
+    <section class="panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">VALIDATION</p><h2>Electrical Rule Check</h2></div>
+        <button id="erc" type="button" disabled>Run ERC</button>
+      </div>
+      <div id="erc-summary" class="muted">Save or load a schematic, then run the static ERC v1.0 ruleset.</div>
+      <ol id="findings" class="findings"></ol>
+      <p class="disclaimer">Static pin-type checks only. ERC results do not model voltage, current, timing, thermal behavior, PCB geometry, or physical safety and are not certification.</p>
+    </section>
+    <footer><a href="/control-center">← Control Center</a><span>Local-first · Authenticated · Revision controlled</span></footer>
+  </main>
+</body>
+</html>
