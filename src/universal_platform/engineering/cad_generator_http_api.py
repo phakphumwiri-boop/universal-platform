@@ -19,6 +19,7 @@ from threading import RLock
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from universal_platform.hardware import check_electrical_rules
 from universal_platform.hardware.schematic import SchematicModel
 from universal_platform.hardware.schematic_store import (
     SchematicRevisionConflict,
@@ -476,6 +477,26 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
             if parsed.query:
                 raise _HTTPError(400, "UNEXPECTED_QUERY", "Schematic detail routes do not accept query parameters")
             schematic_id = path[len("/v1/schematics/"):]
+            if schematic_id.endswith("/erc"):
+            if schematic_id.endswith("/erc"):
+                base_id = schematic_id[:-4].rstrip("/")
+                if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_id):
+                    raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
+                if self.command != "POST":
+                    raise _HTTPError(405, "METHOD_NOT_ALLOWED", "ERC route supports POST only")
+                body = self._read_json()
+                if body:
+                    raise _HTTPError(400, "INVALID_FIELDS", "ERC requests accept an empty JSON object")
+                try:
+                    document = store.get(base_id)
+                except KeyError as exc:
+                    raise _HTTPError(404, "SCHEMATIC_NOT_FOUND", "The requested schematic does not exist") from exc
+                model = SchematicModel.from_dict(document["schematic"])
+                return 200, {
+                    "schematic_id": base_id,
+                    "revision": document["revision"],
+                    "result": check_electrical_rules(model).to_dict(),
+                }
             if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", schematic_id):
                 raise _HTTPError(400, "INVALID_SCHEMATIC_ID", "schematic_id must be a stable lowercase identifier")
             if self.command == "GET":
@@ -1220,6 +1241,9 @@ class CADGeneratorHTTPServer(HTTPServer):
         self.static_assets = {
             "/": ("text/html; charset=utf-8", (static_root / "cad_generator.html").read_bytes()),
             "/control-center": ("text/html; charset=utf-8", (static_root / "control_center.html").read_bytes()),
+            "/schematic-editor": ("text/html; charset=utf-8", (static_root / "schematic_editor.html").read_bytes()),
+            "/static/schematic_editor.css": ("text/css; charset=utf-8", (static_root / "schematic_editor.css").read_bytes()),
+            "/static/schematic_editor.js": ("text/javascript; charset=utf-8", (static_root / "schematic_editor.js").read_bytes()),
             "/static/cad_generator.css": ("text/css; charset=utf-8", (static_root / "cad_generator.css").read_bytes()),
             "/static/cad_generator.js": ("text/javascript; charset=utf-8", (static_root / "cad_generator.js").read_bytes()),
             "/static/control_center.css": ("text/css; charset=utf-8", (static_root / "control_center.css").read_bytes()),
