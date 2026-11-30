@@ -482,7 +482,7 @@ def test_activity_endpoint_returns_redacted_verified_recent_events(api):
 
 def test_diagnostics_and_activity_routes_are_read_only(api):
     base, audit, _ = api
-    for path in ("/v1/platform/status", "/v1/diagnostics", "/v1/activity"):
+    for path in ("/v1/platform/status", "/v1/diagnostics", "/v1/activity", "/v1/apps"):
         status, payload = send(base, path, method="POST", body={})
         assert status == 405
         assert payload["error"]["code"] == "METHOD_NOT_ALLOWED"
@@ -1305,6 +1305,10 @@ def test_control_center_browser_e2e_renders_authenticated_platform_status(api):
             assert page.locator('[data-component-id="cad-generator"] .component-status').inner_text() == "READY"
             assert page.locator('[data-component-id="module-runtime"] .component-status').inner_text() == "UNKNOWN"
             assert page.locator('[data-component-id="physical-device-io"] .component-status').inner_text() == "UNSUPPORTED"
+            page.locator('[data-app-id="cad-generator"]').wait_for(state="visible", timeout=5000)
+            assert "REGISTERED · RUNNING" in page.locator('[data-app-id="cad-generator"]').inner_text()
+            assert "Lifecycle controls unavailable" in page.locator('[data-app-id="cad-generator"]').inner_text()
+            assert "NOT_REGISTERED · NOT_INSTALLED" in page.locator('[data-app-id="mechanics"]').inner_text()
             assert "must not be treated as READY" in page.locator("#platform-status-detail").inner_text()
         finally:
             browser.close()
