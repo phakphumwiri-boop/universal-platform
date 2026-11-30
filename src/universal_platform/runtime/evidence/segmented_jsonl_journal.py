@@ -12,7 +12,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from typing import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from uuid import uuid4
 
 from .jsonl_journal import JsonlHashChainJournal, _freeze_json_value
@@ -259,12 +259,11 @@ class SegmentedJsonlHashChainJournal:
                         or checkpoint.get("covered_head_hash") != anchor.get("checkpoint_covered_head_hash")
                     ):
                         raise ValueError("segment checkpoint anchor does not match a prior checkpoint event")
-            if segment["status"] == "sealed":
-                if (
-                    segment.get("end_sequence") != sequence
-                    or segment.get("end_hash") != head_hash
-                ):
-                    raise ValueError("sealed journal segment endpoint does not match its manifest")
+            if segment["status"] == "sealed" and (
+                segment.get("end_sequence") != sequence
+                or segment.get("end_hash") != head_hash
+            ):
+                raise ValueError("sealed journal segment endpoint does not match its manifest")
             combined.extend(records)
             previous_sequence = sequence
             previous_hash = head_hash
