@@ -346,6 +346,57 @@ def test_authenticated_module_function_and_tool_catalogues_are_metadata_only(api
     assert audit.verify()
 
 
+def test_authenticated_app_registry_reports_registered_and_unavailable_workbenches(api):
+    base, audit, server = api
+
+    status, payload = send(base, "/v1/apps")
+    assert status == 200
+    assert payload["schema_version"] == "1.0"
+    assert payload["count"] == 5
+    assert payload["registered_count"] == 1
+    assert payload["unregistered_count"] == 4
+    apps = {item["app_id"]: item for item in payload["apps"]}
+
+    cad = apps["cad-generator"]
+    assert cad["registration_status"] == "REGISTERED"
+    assert cad["runtime_status"] == "RUNNING"
+    assert cad["lifecycle_mode"] == "EMBEDDED"
+    assert cad["health_endpoint"] == "/health"
+    assert cad["available_actions"] == []
+    assert any("cannot safely stop or restart" in item for item in cad["limitations"])
+
+    assert apps["mechanics"]["registration_status"] == "NOT_REGISTERED"
+    assert apps["physics"]["runtime_status"] == "NOT_INSTALLED"
+    assert apps["electronics-eda"]["lifecycle_mode"] == "UNAVAILABLE"
+    assert apps["hardware-drivers"]["implementation_status"] == "PLANNED"
+
+    status, detail = send(base, "/v1/apps/cad-generator")
+    assert status == 200
+    assert detail["schema_version"] == "1.0"
+    assert detail["app"]["app_id"] == "cad-generator"
+
+    status, missing = send(base, "/v1/apps/not-registered")
+    assert status == 404
+    assert missing["error"]["code"] == "APP_NOT_FOUND"
+
+    status, invalid = send(base, "/v1/apps/Bad_ID")
+    assert status == 400
+    assert invalid["error"]["code"] == "INVALID_APP_ID"
+
+    status, unauthorized = send(base, "/v1/apps", token=None)
+    assert status == 401
+    assert unauthorized["error"]["code"] == "UNAUTHORIZED"
+
+    status, read_only = send(base, "/v1/apps", method="POST", body={})
+    assert status == 405
+    assert read_only["error"]["code"] == "METHOD_NOT_ALLOWED"
+
+    status, bad_query = send(base, "/v1/apps?all=true")
+    assert status == 400
+    assert bad_query["error"]["code"] == "UNEXPECTED_QUERY"
+    assert audit.verify()
+
+
 def test_platform_status_reports_only_verified_and_unknown_components(api):
     base, audit, _ = api
 
