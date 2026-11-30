@@ -112,6 +112,8 @@ class JsonlHashChainJournal:
         max_record_bytes: int = 65_536,
         max_store_bytes: int = 16_777_216,
         allow_legacy_prefix: bool = False,
+        initial_sequence: int = 0,
+        initial_hash: str = "0" * 64,
     ) -> None:
         self.root = Path(root).resolve(strict=True)
         if not self.root.is_dir():
@@ -134,6 +136,16 @@ class JsonlHashChainJournal:
             raise ValueError("max_store_bytes must be an integer at least max_record_bytes")
         if not isinstance(allow_legacy_prefix, bool):
             raise ValueError("allow_legacy_prefix must be a boolean")  # noqa: TRY004
+        if isinstance(initial_sequence, bool) or not isinstance(initial_sequence, int) or initial_sequence < 0:
+            raise ValueError("initial_sequence must be a non-negative integer")
+        if not isinstance(initial_hash, str) or len(initial_hash) != 64:
+            raise ValueError("initial_hash must be a SHA-256 hexadecimal digest")
+        try:
+            int(initial_hash, 16)
+        except ValueError as exc:
+            raise ValueError("initial_hash must be a SHA-256 hexadecimal digest") from exc
+        self._initial_sequence = initial_sequence
+        self._initial_hash = initial_hash
         self.path = self.root / filename
         self.lock_path = self.root / f"{filename}.lock"
         self.max_record_bytes = max_record_bytes
@@ -371,8 +383,8 @@ class JsonlHashChainJournal:
     ) -> tuple[int, str, int] | tuple[int, str, int, list[dict[str, object]]]:
         if data and not data.endswith(b"\n"):
             raise ValueError("journal ends with an incomplete record")
-        sequence = 0
-        previous_hash = self._ZERO_HASH
+        sequence = self._initial_sequence
+        previous_hash = self._initial_hash
         legacy_count = 0
         chain_started = False
         records: list[dict[str, object]] = []

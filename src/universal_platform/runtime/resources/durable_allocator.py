@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..evidence.atomic_snapshot import AtomicSnapshotStore, SnapshotReference
 from ..evidence.jsonl_journal import JsonlHashChainJournal
+from ..evidence.segmented_jsonl_journal import SegmentedJsonlHashChainJournal
 from ..process_identity import ProcessIdentity
 from ..process_reconciliation import (
     ProcessLiveness,
@@ -83,6 +84,8 @@ class DurableResourceAllocator:
         pool_id: str = "local",
         max_record_bytes: int = 65_536,
         max_store_bytes: int = 16_777_216,
+        segmented_journal: bool = False,
+        max_journal_segments: int = 32,
     ) -> None:
         if not isinstance(pool_id, str) or not pool_id.strip():
             raise ValueError("pool_id must be non-empty")
@@ -98,12 +101,33 @@ class DurableResourceAllocator:
             json.dumps(canonical, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
         filename = f"worker-leases-{hashlib.sha256(pool_id.encode('utf-8')).hexdigest()[:20]}.jsonl"
-        self._journal = JsonlHashChainJournal(
-            root,
-            filename=filename,
-            max_record_bytes=max_record_bytes,
-            max_store_bytes=max_store_bytes,
-        )
+        if not isinstance(segmented_journal, bool):
+            raise TypeError("segmented_journal must be a boolean")
+        single_file_path = Path(root) / filename
+        segmented_manifest_path = Path(root) / f"{filename.removesuffix('.jsonl')}.segments.json"
+        if segmented_journal:
+            if single_file_path.exists() or single_file_path.is_symlink():
+                raise ValueError(
+                    "single-file journal exists; explicit migration is required before enabling segmented mode"
+                )
+            self._journal = SegmentedJsonlHashChainJournal(
+                root,
+                filename_prefix=filename.removesuffix(".jsonl"),
+                max_record_bytes=max_record_bytes,
+                max_segment_bytes=max_store_bytes,
+                max_segments=max_journal_segments,
+            )
+        else:
+            if segmented_manifest_path.exists() or segmented_manifest_path.is_symlink():
+                raise ValueError(
+                    "segmented journal exists; segmented_journal=True is required to reopen it"
+                )
+            self._journal = JsonlHashChainJournal(
+                root,
+                filename=filename,
+                max_record_bytes=max_record_bytes,
+                max_store_bytes=max_store_bytes,
+            )
         self._snapshot_store = AtomicSnapshotStore(root)
 
         def initialize(records):
@@ -574,6 +598,18 @@ class DurableResourceAllocator:
         self._replay(records)
         return self._journal.verify()
 
+    def rotate_journal(self) -> dict[str, object]:
+        """Persist a checkpoint, then rotate the active segment.
+
+        Sealed segments are retained and verified. This does not compact or
+        delete history; enable segmented_journal when constructing the allocator.
+        """
+        if not isinstance(self._journal, SegmentedJsonlHashChainJournal):
+            raise TypeError("journal segment rotation requires segmented_journal=True")
+        checkpoint = self.checkpoint()
+        rotation = self._journal.rotate(checkpoint_event=checkpoint)
+        return {"checkpoint": checkpoint, **rotation}
+
     def checkpoint(self) -> dict[str, object]:
         """Append a verifiable snapshot of active and quarantined lease state.
 
@@ -668,10 +704,43 @@ class DurableResourceAllocator:
     def _replay(self, records):
         state: dict[str, DurableResourceLease] = {}
         quarantined: dict[str, str] = {}
+        expected_segment_number = 2
         for index, record in enumerate(records[1:], start=1):
             event_type = record.get("event_type")
             lease_id = record.get("lease_id")
-            if event_type == "LEASE_ACQUIRED":
+            if event_type == "SEGMENT_STARTED":
+                previous = records[index - 1]
+                segment_number = record.get("segment_number")
+                if (
+                    isinstance(segment_number, bool)
+                    or not isinstance(segment_number, int)
+                    or segment_number != expected_segment_number
+                    or record.get("prior_sequence") != previous.get("sequence")
+                    or record.get("prior_head_hash") != previous.get("record_hash")
+                    or record.get("schema_version") != self._SCHEMA_VERSION
+                    or record.get("pool_id") != self.pool_id
+                ):
+                    raise ValueError("durable journal segment start anchor is invalid")
+                checkpoint_hash = record.get("checkpoint_event_hash")
+                if checkpoint_hash is not None:
+                    checkpoint = next(
+                        (
+                            item for item in reversed(records[:index])
+                            if item.get("record_hash") == checkpoint_hash
+                        ),
+                        None,
+                    )
+                    if (
+                        checkpoint is None
+                        or checkpoint.get("event_type") != "LEASE_STATE_CHECKPOINT"
+                        or checkpoint.get("snapshot_filename") != record.get("checkpoint_filename")
+                        or checkpoint.get("snapshot_sha256") != record.get("checkpoint_sha256")
+                        or checkpoint.get("covered_sequence") != record.get("checkpoint_covered_sequence")
+                        or checkpoint.get("covered_head_hash") != record.get("checkpoint_covered_head_hash")
+                    ):
+                        raise ValueError("durable journal segment checkpoint reference is invalid")
+                expected_segment_number += 1
+            elif event_type == "LEASE_ACQUIRED":
                 lease = self._lease_from_payload(record)
                 if lease.lease_id in state:
                     raise ValueError("durable journal repeats an active lease ID")

@@ -500,3 +500,93 @@ def test_allocator_checkpoint_persisted_snapshot_rejects_tampering(tmp_path):
 
     with pytest.raises(ValueError, match="persisted checkpoint snapshot is invalid"):
         DurableResourceAllocator(tmp_path, capacity(), pool_id="tampered-snapshot")
+
+
+def test_allocator_segment_rotation_preserves_leases_across_restart(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-allocator", segmented_journal=True
+    )
+    first = allocator.allocate(
+        "owner-one", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    rotation = allocator.rotate_journal()
+    assert rotation["segment_number"] == 2
+    second = allocator.allocate(
+        "owner-two", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    restarted = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-allocator", segmented_journal=True
+    )
+    assert {lease.lease_id for lease in restarted.active_leases()} == {
+        first.lease_id, second.lease_id
+    }
+    assert restarted.verify()[0] >= rotation["anchor_sequence"] + 1
+    segment_start = next(
+        event for event in restarted._journal.read_all()
+        if event["event_type"] == "SEGMENT_STARTED"
+    )
+    checkpoint_event = rotation["checkpoint"]
+    assert segment_start["checkpoint_event_hash"] == checkpoint_event["record_hash"]
+    assert segment_start["checkpoint_filename"] == checkpoint_event["snapshot_filename"]
+    assert segment_start["checkpoint_sha256"] == checkpoint_event["snapshot_sha256"]
+
+
+def test_allocator_segment_rotation_retention_quota_fails_closed(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="segmented-retention",
+        segmented_journal=True, max_journal_segments=2
+    )
+    allocator.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    allocator.rotate_journal()
+    with pytest.raises(ValueError, match="retention quota"):
+        allocator._journal.rotate()
+    allocator.allocate(
+        "owner-two", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    assert len(allocator.active_leases()) == 2
+
+
+def test_checkpoint_bound_rotation_replays_events_after_checkpoint_before_switch(tmp_path):
+    allocator = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="checkpoint-rotation-race", segmented_journal=True
+    )
+    first = allocator.allocate(
+        "before-checkpoint", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    checkpoint = allocator.checkpoint()
+    second = allocator.allocate(
+        "after-checkpoint", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    rotation = allocator._journal.rotate(checkpoint_event=checkpoint)
+    assert rotation["segment_number"] == 2
+
+    restarted = DurableResourceAllocator(
+        tmp_path, capacity(), pool_id="checkpoint-rotation-race", segmented_journal=True
+    )
+    assert {lease.lease_id for lease in restarted.active_leases()} == {
+        first.lease_id, second.lease_id
+    }
+
+
+def test_allocator_refuses_implicit_single_file_segmented_mode_switch(tmp_path):
+    single = DurableResourceAllocator(tmp_path, capacity(), pool_id="mode-switch")
+    single.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    with pytest.raises(ValueError, match="explicit migration"):
+        DurableResourceAllocator(
+            tmp_path, capacity(), pool_id="mode-switch", segmented_journal=True
+        )
+
+    segmented_root = tmp_path / "segmented"
+    segmented_root.mkdir()
+    segmented = DurableResourceAllocator(
+        segmented_root, capacity(), pool_id="mode-switch", segmented_journal=True
+    )
+    segmented.allocate(
+        "owner", (ResourceMetric("cpu.cores", 1, "cores"),), ttl_seconds=None
+    )
+    with pytest.raises(ValueError, match="segmented_journal=True"):
+        DurableResourceAllocator(segmented_root, capacity(), pool_id="mode-switch")
