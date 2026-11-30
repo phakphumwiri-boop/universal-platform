@@ -125,3 +125,64 @@ def test_main_never_echoes_an_environment_supplied_token(monkeypatch, tmp_path, 
     assert token not in output
     assert "value not echoed" in output
     assert state["closed"] is True
+
+
+def test_open_browser_option_opens_control_center_without_changing_token_handling(
+    monkeypatch, tmp_path, capsys
+):
+    token = "generated-test-token-with-at-least-32-bytes"
+    opened_urls = []
+
+    class FakeServer:
+        server_port = 54323
+
+        def serve_forever(self, *, poll_interval):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    def fake_create_local_server(data_directory, *, port, bearer_token):
+        assert bearer_token is None
+        return FakeServer(), token, True, tmp_path.resolve()
+
+    monkeypatch.delenv("UP_CAD_BEARER_TOKEN", raising=False)
+    monkeypatch.setattr(cad_generator_server, "create_local_server", fake_create_local_server)
+    monkeypatch.setattr(
+        cad_generator_server.webbrowser,
+        "open_new_tab",
+        lambda url: opened_urls.append(url) or True,
+    )
+
+    assert cad_generator_server.main(["--data-dir", str(tmp_path), "--open-browser"]) == 0
+    assert opened_urls == ["http://127.0.0.1:54323/control-center"]
+    assert token in capsys.readouterr().out
+
+
+def test_open_browser_failure_keeps_server_running_and_prints_manual_url(
+    monkeypatch, tmp_path, capsys
+):
+    class FakeServer:
+        server_port = 54324
+
+        def serve_forever(self, *, poll_interval):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    def fake_create_local_server(data_directory, *, port, bearer_token):
+        return FakeServer(), "generated-test-token-with-at-least-32-bytes", True, tmp_path.resolve()
+
+    monkeypatch.delenv("UP_CAD_BEARER_TOKEN", raising=False)
+    monkeypatch.setattr(cad_generator_server, "create_local_server", fake_create_local_server)
+
+    def fail_to_open(_url):
+        raise OSError("no browser registered")
+
+    monkeypatch.setattr(cad_generator_server.webbrowser, "open_new_tab", fail_to_open)
+
+    assert cad_generator_server.main(["--data-dir", str(tmp_path), "--open-browser"]) == 0
+    output = capsys.readouterr().out
+    assert "Browser could not be opened automatically" in output
+    assert "http://127.0.0.1:54324/control-center" in output
