@@ -14,7 +14,7 @@ The current opt-in implementation provides:
 - The manifest is switched only after the new segment anchor is fsynced. Missing/corrupt manifest-listed segments, invalid anchors, hash mismatch, and sealed-endpoint mismatch fail closed.
 - `max_journal_segments` and the per-segment `max_store_bytes` bound retained journal files. Rotation stops at the segment-count quota; no sealed segment is automatically deleted.
 
-Remaining gaps: segmented mode is opt-in; there is no automatic size-triggered rotation or admission threshold; sealed history is still fully replayed; archive deletion/compaction and a full crash/fault-injection matrix are not complete; Windows manifest replacement still needs explicit write-through hardening. This is a rotation foundation, not a claim that durable storage/retention is fully complete.
+Remaining gaps: segmented mode is opt-in; there is no automatic size-triggered rotation or admission threshold; sealed history is still fully replayed; archive deletion/compaction and a full crash/fault-injection matrix are not complete; Windows manifest replacement uses `MoveFileExW` with replace-existing and write-through flags; real power-loss testing remains required. This is a rotation foundation, not a claim that durable storage/retention is fully complete.
 
 ## 1. Purpose and safety boundary
 
