@@ -103,9 +103,15 @@ jobs:
               { owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number, per_page: 100 }
             );
             const actualCommitSet = new Set(actualCommits.map(commit => commit.sha.toLowerCase()));
-            const missingCommits = declaredCommits.filter(sha => !actualCommitSet.has(sha));
-            if (missingCommits.length) {
-              core.setFailed(`Declared promotion commits are not present in this PR: ${missingCommits.join(", ")}`);
+            const declaredCommitSet = new Set(declaredCommits);
+            const missingCommits = [...declaredCommitSet].filter(sha => !actualCommitSet.has(sha));
+            const undeclaredCommits = [...actualCommitSet].filter(sha => !declaredCommitSet.has(sha));
+            if (declaredCommitSet.size !== declaredCommits.length ||
+                missingCommits.length || undeclaredCommits.length) {
+              core.setFailed(
+                "Selected commit manifest must exactly match the PR commit set. " +
+                `Missing: [${missingCommits.join(", ")}]; undeclared: [${undeclaredCommits.join(", ")}]`
+              );
               return;
             }
 
