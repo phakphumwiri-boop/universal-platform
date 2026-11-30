@@ -31,6 +31,12 @@ from .feature_history_store import (
     FeatureHistoryStoreIntegrityError,
 )
 from .module_registry import ModuleRegistry
+from .settings_store import (
+    SettingNotFoundError,
+    SettingsRevisionConflict,
+    SettingsStoreIntegrityError,
+    SQLiteSettingsStore,
+)
 from .shared_request_id import REQUEST_ID_PATTERN, resolve_request_id
 from .workspace_store import (
     SQLiteWorkspaceStore,
@@ -422,6 +428,18 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                     "status": "READY",
                     "evidence": "The configured durable workspace metadata store completed an authenticated read.",
                 }
+            settings_component = {
+                "id": "settings",
+                "status": "UNKNOWN",
+                "reason": "No local settings store is configured on this host.",
+            }
+            if self.server.settings_store is not None:
+                self.server.settings_store.list()
+                settings_component = {
+                    "id": "settings",
+                    "status": "READY",
+                    "evidence": "The typed local settings store completed an authenticated read and integrity verification at startup.",
+                }
             return 200, {
                 "status": "PARTIAL",
                 "api_version": "1.0",
@@ -437,6 +455,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                         "reason": "ModuleRuntime is not wired into this CAD Generator server host.",
                     },
                     workspace_component,
+                    settings_component,
                     {
                         "id": "jobs",
                         "status": "UNKNOWN",
@@ -464,6 +483,72 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
                     "CAD Generator READY describes only this authenticated API host.",
                 ],
             }
+
+        if path == "/v1/settings":
+            store = self.server.settings_store
+            if store is None:
+                raise _HTTPError(503, "SETTINGS_STORE_UNAVAILABLE", "Settings storage is not configured on this host")
+            if self.command != "GET" or parsed.query:
+                raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Use GET on the settings collection without query parameters")
+            records = {item.key: item.to_dict() for item in store.list()}
+            definitions = []
+            for definition in store.schema():
+                definitions.append({**definition, **records[definition["key"]]})
+            return 200, {
+                "schema_version": "1.0",
+                "settings": definitions,
+                "secret_settings": {
+                    "supported": False,
+                    "reason": "No OS-backed secret provider is configured; secret values are not stored by this service.",
+                },
+            }
+
+        settings_prefix = "/v1/settings/"
+        if path.startswith(settings_prefix):
+            store = self.server.settings_store
+            if store is None:
+                raise _HTTPError(503, "SETTINGS_STORE_UNAVAILABLE", "Settings storage is not configured on this host")
+            remainder = path[len(settings_prefix):]
+            parts = remainder.split("/")
+            if not parts[0] or len(parts) > 2:
+                raise _HTTPError(404, "NOT_FOUND", "Setting route was not found")
+            key = parts[0]
+            if len(parts) == 1 and self.command == "GET":
+                if parsed.query:
+                    raise _HTTPError(400, "UNEXPECTED_QUERY", "Setting item routes do not accept query parameters")
+                record = store.get(key)
+                definition = next(item for item in store.schema() if item["key"] == key)
+                return 200, {"setting": {**definition, **record.to_dict()}}
+            if len(parts) == 1 and self.command == "PUT":
+                if parsed.query:
+                    raise _HTTPError(400, "UNEXPECTED_QUERY", "Setting item routes do not accept query parameters")
+                body = self._read_json()
+                if set(body) != {"value", "expected_revision"}:
+                    raise _HTTPError(400, "INVALID_FIELDS", "Setting update requires exactly value and expected_revision")
+                record = store.update(
+                    key, body["value"], expected_revision=body["expected_revision"]
+                )
+                return 200, {"setting": record.to_dict()}
+            if len(parts) == 2 and parts[1] == "history" and self.command == "GET":
+                if parsed.query:
+                    raise _HTTPError(400, "UNEXPECTED_QUERY", "Setting history routes do not accept query parameters")
+                return 200, {
+                    "key": key,
+                    "history": [item.to_dict() for item in store.history(key)],
+                }
+            if len(parts) == 2 and parts[1] == "restore" and self.command == "POST":
+                if parsed.query:
+                    raise _HTTPError(400, "UNEXPECTED_QUERY", "Setting restore routes do not accept query parameters")
+                body = self._read_json()
+                if set(body) != {"target_revision", "expected_revision"}:
+                    raise _HTTPError(400, "INVALID_FIELDS", "Setting restore requires exactly target_revision and expected_revision")
+                record = store.restore(
+                    key,
+                    target_revision=body["target_revision"],
+                    expected_revision=body["expected_revision"],
+                )
+                return 200, {"setting": record.to_dict()}
+            raise _HTTPError(405, "METHOD_NOT_ALLOWED", "Setting route method is not supported")
 
         if path == "/v1/workspaces":
             store = self.server.workspace_store
@@ -873,6 +958,12 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         except FeatureHistoryNavigationUnavailable as exc:
             status, outcome = 409, exc.code
             payload = {"error": {"code": outcome, "message": str(exc)}}
+        except SettingsRevisionConflict as exc:
+            status, outcome = 409, "SETTING_REVISION_CONFLICT"
+            payload = {"error": {"code": outcome, "message": str(exc)}}
+        except SettingNotFoundError:
+            status, outcome = 404, "SETTING_NOT_FOUND"
+            payload = {"error": {"code": outcome, "message": "Setting was not found"}}
         except (FeatureHistoryRevisionConflict, WorkspaceRevisionConflict) as exc:
             status, outcome = 409, "REVISION_CONFLICT"
             payload = {"error": {"code": outcome, "message": str(exc)}}
@@ -885,7 +976,7 @@ class _CADGeneratorRequestHandler(BaseHTTPRequestHandler):
         except (InvalidModelError, ValueError, TypeError) as exc:
             status, outcome = 400, "INVALID_REQUEST"
             payload = {"error": {"code": outcome, "message": str(exc)}}
-        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError):
+        except (FeatureHistoryStoreIntegrityError, FeatureArtifactCacheIntegrityError, WorkspaceStoreIntegrityError, SettingsStoreIntegrityError):
             status, outcome = 500, "STORAGE_INTEGRITY_ERROR"
             payload = {"error": {"code": outcome, "message": "Stored engineering data failed integrity validation"}}
         except Exception:  # noqa: BLE001
@@ -932,11 +1023,13 @@ class CADGeneratorHTTPServer(HTTPServer):
         request_timeout_seconds: float,
         workspace_store: SQLiteWorkspaceStore | None = None,
         module_registry: ModuleRegistry | None = None,
+        settings_store: SQLiteSettingsStore | None = None,
     ):
         self.generator_service = generator_service
         self.audit_log = audit_log
         self.workspace_store = workspace_store
         self.module_registry = module_registry
+        self.settings_store = settings_store
         self.bearer_token = bearer_token
         self.max_request_bytes = max_request_bytes
         self.request_timeout_seconds = request_timeout_seconds
@@ -963,6 +1056,7 @@ def create_cad_generator_http_server(
     request_timeout_seconds: float = 5.0,
     workspace_store: SQLiteWorkspaceStore | None = None,
     module_registry: ModuleRegistry | None = None,
+    settings_store: SQLiteSettingsStore | None = None,
 ) -> CADGeneratorHTTPServer:
     """Create (but do not start) a loopback-only server; port 0 selects dynamically."""
     if not isinstance(generator_service, CADGeneratorService):
@@ -973,6 +1067,8 @@ def create_cad_generator_http_server(
         raise TypeError("workspace_store must be a SQLiteWorkspaceStore or None")
     if module_registry is not None and not isinstance(module_registry, ModuleRegistry):
         raise TypeError("module_registry must be a ModuleRegistry or None")
+    if settings_store is not None and not isinstance(settings_store, SQLiteSettingsStore):
+        raise TypeError("settings_store must be a SQLiteSettingsStore or None")
     if not isinstance(bearer_token, str) or len(bearer_token.encode("utf-8")) < 32:
         raise ValueError("bearer_token must contain at least 32 UTF-8 bytes")
     if host != "127.0.0.1":
@@ -992,7 +1088,7 @@ def create_cad_generator_http_server(
     return CADGeneratorHTTPServer(
         (host, port), generator_service, audit_log, bearer_token,
         max_request_bytes, float(request_timeout_seconds), workspace_store,
-        module_registry,
+        module_registry, settings_store,
     )
 
 

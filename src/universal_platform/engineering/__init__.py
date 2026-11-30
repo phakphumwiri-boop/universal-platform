@@ -615,3 +615,24 @@ __all__ += [
     "WorkspaceRevisionConflict",
     "WorkspaceStoreIntegrityError",
 ]
+
+
+from .settings_store import (
+    DEFAULT_SETTING_DEFINITIONS,
+    SettingDefinition,
+    SettingNotFoundError,
+    SettingRecord,
+    SettingsRevisionConflict,
+    SettingsStoreIntegrityError,
+    SQLiteSettingsStore,
+)
+
+__all__.extend([
+    "DEFAULT_SETTING_DEFINITIONS",
+    "SettingDefinition",
+    "SettingNotFoundError",
+    "SettingRecord",
+    "SettingsRevisionConflict",
+    "SettingsStoreIntegrityError",
+    "SQLiteSettingsStore",
+])

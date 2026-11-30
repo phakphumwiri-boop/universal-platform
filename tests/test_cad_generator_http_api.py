@@ -34,6 +34,7 @@ from universal_platform.engineering.physics_module_adapter import (
     SOLVE_OPERATION,
     create_builtin_physics_module_bridge,
 )
+from universal_platform.engineering.settings_store import SQLiteSettingsStore
 
 TOKEN = "local-test-token-" + ("x" * 40)
 
@@ -74,10 +75,12 @@ def api(tmp_path):
     )
     audit = SQLiteCADAPIAuditLog(tmp_path / "api-audit.sqlite3")
     physics_bridge = create_builtin_physics_module_bridge()
+    settings_store = SQLiteSettingsStore(tmp_path / "settings.sqlite3")
     server = create_cad_generator_http_server(
         service, audit_log=audit, bearer_token=TOKEN,
         max_request_bytes=32_768,
         module_registry=physics_bridge.registry,
+        settings_store=settings_store,
     )
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -353,6 +356,7 @@ def test_platform_status_reports_only_verified_and_unknown_components(api):
     assert components["cad-generator"]["status"] == "READY"
     assert components["module-runtime"]["status"] == "UNKNOWN"
     assert components["workspaces"]["status"] == "UNKNOWN"
+    assert components["settings"]["status"] == "READY"
     assert components["jobs"]["status"] == "UNKNOWN"
     assert components["diagnostics"]["status"] == "UNKNOWN"
     assert components["audit-browser"]["status"] == "UNKNOWN"
@@ -1569,3 +1573,91 @@ def test_request_id_is_correlated_across_domain_error_responses_and_audit(
     assert matching[-1]["status"] == expected_status
     assert matching[-1]["outcome"] == expected_code
 
+
+
+def test_settings_api_exposes_typed_effective_values_and_secret_boundary(api):
+    base, audit, _ = api
+    status, payload = send(base, "/v1/settings")
+
+    assert status == 200
+    assert payload["schema_version"] == "1.0"
+    settings = {item["key"]: item for item in payload["settings"]}
+    assert settings["control_center.theme"]["value"] == "dark"
+    assert settings["control_center.theme"]["value_type"] == "enum"
+    assert settings["control_center.workspace_page_size"]["value"] == 50
+    assert payload["secret_settings"]["supported"] is False
+    assert "OS-backed secret provider" in payload["secret_settings"]["reason"]
+    assert audit.verify()
+
+
+def test_settings_api_updates_with_compare_and_swap_and_returns_conflict(api):
+    base, audit, _ = api
+    status, payload = send(
+        base, "/v1/settings/control_center.theme", method="PUT",
+        body={"value": "light", "expected_revision": 1},
+    )
+    assert status == 200
+    assert payload["setting"]["value"] == "light"
+    assert payload["setting"]["revision"] == 2
+
+    conflict_status, conflict = send(
+        base, "/v1/settings/control_center.theme", method="PUT",
+        body={"value": "dark", "expected_revision": 1},
+    )
+    assert conflict_status == 409
+    assert conflict["error"]["code"] == "SETTING_REVISION_CONFLICT"
+
+    read_status, current = send(base, "/v1/settings/control_center.theme")
+    assert read_status == 200
+    assert current["setting"]["value"] == "light"
+    assert current["setting"]["revision"] == 2
+    assert audit.verify()
+
+
+def test_settings_api_rejects_invalid_types_and_unknown_keys(api):
+    base, audit, _ = api
+    status, invalid = send(
+        base, "/v1/settings/control_center.workspace_page_size", method="PUT",
+        body={"value": True, "expected_revision": 1},
+    )
+    assert status == 400
+    assert invalid["error"]["code"] == "INVALID_REQUEST"
+
+    missing_status, missing = send(base, "/v1/settings/credentials.api_token")
+    assert missing_status == 404
+    assert missing["error"]["code"] == "SETTING_NOT_FOUND"
+    assert audit.verify()
+
+
+def test_settings_api_history_and_restore_are_append_only(api):
+    base, audit, _ = api
+    update_status, updated = send(
+        base, "/v1/settings/control_center.theme", method="PUT",
+        body={"value": "light", "expected_revision": 1},
+    )
+    assert update_status == 200
+
+    history_status, history = send(
+        base, "/v1/settings/control_center.theme/history"
+    )
+    assert history_status == 200
+    assert [(item["revision"], item["value"]) for item in history["history"]] == [
+        (1, "dark"), (2, "light")
+    ]
+
+    restore_status, restored = send(
+        base, "/v1/settings/control_center.theme/restore", method="POST",
+        body={"target_revision": 1, "expected_revision": 2},
+    )
+    assert restore_status == 200
+    assert restored["setting"]["value"] == "dark"
+    assert restored["setting"]["revision"] == 3
+
+    final_status, final_history = send(
+        base, "/v1/settings/control_center.theme/history"
+    )
+    assert final_status == 200
+    assert [item["value"] for item in final_history["history"]] == [
+        "dark", "light", "dark"
+    ]
+    assert audit.verify()
